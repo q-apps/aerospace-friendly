@@ -40,7 +40,7 @@ struct AppRulesView: View {
                         .font(.footnote)
                         .foregroundColor(.secondary)
                 }
-                Text("Tip: in the Workspaces page, right-click any window and pick \"Always open … in workspace …\".")
+                Text("Tip: you can also add apps to a workspace on the Workspaces page.")
                     .font(.footnote)
                     .foregroundColor(.secondary)
 
@@ -240,7 +240,8 @@ struct AppPickerSheet: View {
             if case .assign(let preset?) = mode {
                 workspace = preset
             } else {
-                workspace = model.live.first(where: \.isFocused)?.name ?? model.workspaceRows.first?.name ?? ""
+                let names = model.workspaceRows.map(\.name)
+                workspace = model.live.first { $0.isFocused && names.contains($0.name) }?.name ?? names.first ?? ""
             }
         }
     }

@@ -36,19 +36,13 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
 
 struct LiveWindow: Hashable, Identifiable {
     let id: UInt64
-    let appName: String
     let appId: String?
-    let bundlePath: String?
-    let title: String
     let isFloating: Bool
-    let isFocused: Bool
 }
 
 struct LiveWorkspace: Hashable, Identifiable {
     let name: String
     let isFocused: Bool
-    let isVisible: Bool
-    let monitorName: String?
     let windows: [LiveWindow]
     var id: String { name }
 }
@@ -74,13 +68,7 @@ public final class SettingsModel: ObservableObject {
     @Published var configGeneration: Int = 0
     /// Bumped every time somebody asks to show the Settings window
     @Published public var openRequest: Int = 0
-    @Published var hideEmptyWorkspaces: Bool = UserDefaults.standard.bool(forKey: "settings.hideEmptyWorkspaces") {
-        didSet { UserDefaults.standard.set(hideEmptyWorkspaces, forKey: "settings.hideEmptyWorkspaces") }
-    }
-
     var isWindowVisible: Bool = false
-    private var titleCache: [UInt64: String] = [:]
-    private var titleFetchTask: Task<Void, Never>? = nil
 
     private init() {
         reloadSettingsFromDisk()
@@ -209,12 +197,19 @@ public final class SettingsModel: ObservableObject {
         }
     }
 
+    /// The workspace that gets the windows of the removed workspace. nil if it's the only workspace, it can't be removed
+    func workspaceAfterRemoving(_ name: String) -> String? {
+        workspaceRows.first { $0.name != name }?.name
+    }
+
     func removeWorkspace(_ name: String) {
+        guard let target = workspaceAfterRemoving(name) else { return }
         update { s in
             adoptWorkspaces(&s)
             s.workspaces.removeAll { $0.name == name }
             s.appRules.removeAll { $0.workspace == name }
         }
+        moveEverything(from: name, to: target)
     }
 
     func renameWorkspace(_ name: String, to newName: String) {
@@ -223,11 +218,16 @@ public final class SettingsModel: ObservableObject {
             for i in s.workspaces.indices where s.workspaces[i].name == name { s.workspaces[i].name = newName }
             for i in s.appRules.indices where s.appRules[i].workspace == name { s.appRules[i].workspace = newName }
         }
-        // Workspaces are identified by name. Bring the open windows along, otherwise they are left in the old workspace
-        guard let old = live.first(where: { $0.name == name }) else { return }
+        moveEverything(from: name, to: newName)
+    }
+
+    /// Workspaces are identified by name. Windows would be left in a workspace that isn't in the list otherwise
+    private func moveEverything(from old: String, to new: String) {
+        refreshLive()
+        guard let old = live.first(where: { $0.name == old }) else { return }
         runCommands(
-            old.windows.map { "move-node-to-workspace --window-id \($0.id) \(newName)" } +
-                (old.isFocused ? ["workspace \(newName)"] : []),
+            old.windows.map { "move-node-to-workspace --window-id \($0.id) \(new)" } +
+                (old.isFocused ? ["workspace \(new)"] : []),
         )
     }
 
@@ -344,67 +344,23 @@ public final class SettingsModel: ObservableObject {
     }
 
     func refreshLive() {
-        let focus = globalFocus
-        let focusedWindowId = focus.windowOrNil?.windowId.rawId
-        var windowsToFetchTitles: [Window] = []
-        live = Workspace.all.map { workspace in
-            let windows = workspace.allLeafWindowsRecursive.map { window -> LiveWindow in
-                let id = window.windowId.rawId
-                if titleCache[id] == nil { windowsToFetchTitles.append(window) }
-                return LiveWindow(
-                    id: id,
-                    appName: window.app.name ?? "Unknown app",
-                    appId: window.app.rawAppBundleId,
-                    bundlePath: window.app.bundlePath,
-                    title: titleCache[id] ?? "",
-                    isFloating: window.isFloating,
-                    isFocused: id == focusedWindowId,
-                )
-            }
-            return LiveWorkspace(
+        let focusedWorkspace = globalFocus.workspace
+        let new = Workspace.all.map { workspace in
+            LiveWorkspace(
                 name: workspace.name,
-                isFocused: workspace == focus.workspace,
-                isVisible: workspace.isVisible,
-                monitorName: workspace.isVisible ? workspace.workspaceMonitorInfo.name : nil,
-                windows: windows,
+                isFocused: workspace == focusedWorkspace,
+                windows: workspace.allLeafWindowsRecursive.map {
+                    LiveWindow(id: $0.windowId.rawId, appId: $0.app.rawAppBundleId, isFloating: $0.isFloating)
+                },
             )
         }
-        // Window titles require asking the app, so they are fetched lazily
-        titleFetchTask?.cancel()
-        let allIds = Set(live.flatMap(\.windows).map(\.id))
-        titleCache = titleCache.filter { allIds.contains($0.key) }
-        if !windowsToFetchTitles.isEmpty {
-            let pending = windowsToFetchTitles
-            titleFetchTask = Task.startUnstructured { @MainActor in
-                var changed = false
-                for window in pending {
-                    if Task.isCancelled { return }
-                    if let title = try? await window.getTitle(.cancellable) {
-                        self.titleCache[window.windowId.rawId] = title
-                        changed = true
-                    }
-                }
-                if changed && !Task.isCancelled { self.refreshLive() }
-            }
-        }
+        if new != live { live = new } // Don't re-render the window while the user is typing
     }
 
     // MARK: - Commands
 
     func focusWorkspace(_ name: String) {
         runCommands(["workspace \(name)"])
-    }
-
-    func focusWindow(_ id: UInt64) {
-        runCommands(["focus --window-id \(id)"])
-    }
-
-    func moveWindow(_ id: UInt64, toWorkspace name: String) {
-        runCommands(["move-node-to-workspace --window-id \(id) \(name)"])
-    }
-
-    func toggleFloating(_ id: UInt64) {
-        runCommands(["layout --window-id \(id) floating tiling"])
     }
 
     private func runCommands(_ raw: [String]) {
