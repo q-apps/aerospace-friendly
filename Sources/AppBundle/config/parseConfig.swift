@@ -301,6 +301,8 @@ struct ParseConfigResult {
             .toOrderedSet()
     }
 
+    if case .success(let uiSettings)? = uiSettings { config.bar = uiSettings.bar }
+
     // Workspaces from the Settings window. Applied after the 'config-version = 1' fallback above on purpose
     if case .success(let uiSettings)? = uiSettings, let managed = uiSettings.managedWorkspaces {
         config.persistentWorkspaces = managed.map(\.name).toOrderedSet()

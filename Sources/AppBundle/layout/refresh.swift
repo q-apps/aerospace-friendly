@@ -193,6 +193,7 @@ private func layoutWorkspaces() async throws {
         let workspace = monitor.visibleWorkspace
         workspace.allLeafWindowsRecursive.forEach { ($0 as! MacWindow).unhideFromCorner() } // todo as!
         try await workspace.layoutWorkspace()
+        try await moveFloatingWindowsAwayFromBar(workspace)
     }
     for workspace in Workspace.all where !workspace.isVisible {
 

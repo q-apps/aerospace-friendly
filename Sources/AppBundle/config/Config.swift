@@ -54,6 +54,8 @@ struct Config: Withable {
     var floatingAppIds: OrderedSet<String> = []
     /// Per-workspace layout of the root container (overrides defaultRootContainerLayout)
     var workspaceLayouts: [String: Layout] = [:]
+    /// Only configurable in the Settings window
+    var bar: UiBar = UiBar()
     var execOnWorkspaceChange: [String] = [] // todo deprecate
     var keyMapping = KeyMapping()
     var execConfig: ExecConfig = ExecConfig()

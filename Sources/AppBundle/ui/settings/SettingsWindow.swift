@@ -42,6 +42,7 @@ struct SettingsRootView: View {
                     case .gettingStarted: GettingStartedView()
                     case .workspaces: WorkspacesView()
                     case .appRules: AppRulesView()
+                    case .bar: BarSettingsView()
                     case .shortcuts: ShortcutsView()
                     case .general: GeneralSettingsView()
                 }

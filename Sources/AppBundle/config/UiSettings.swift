@@ -51,6 +51,7 @@ struct UiSettings: Codable, Equatable, Sendable {
     var appRules: [UiAppRule] = []
     /// Apps that always float, in every workspace
     var floatingApps: [UiApp] = []
+    var bar: UiBar = UiBar()
 
     // General. nil means "use the value from the TOML config"
     var startAtLogin: Bool? = nil
@@ -71,6 +72,7 @@ struct UiSettings: Codable, Equatable, Sendable {
         workspaceModifier = try c.decodeIfPresent(String.self, forKey: .workspaceModifier) ?? d.workspaceModifier
         appRules = try c.decodeIfPresent([UiAppRule].self, forKey: .appRules) ?? []
         floatingApps = try c.decodeIfPresent([UiApp].self, forKey: .floatingApps) ?? []
+        bar = try c.decodeIfPresent(UiBar.self, forKey: .bar) ?? d.bar
         startAtLogin = try c.decodeIfPresent(Bool.self, forKey: .startAtLogin)
         focusFollowsMouse = try c.decodeIfPresent(Bool.self, forKey: .focusFollowsMouse)
         automaticallyUnhideMacosHiddenApps = try c.decodeIfPresent(Bool.self, forKey: .automaticallyUnhideMacosHiddenApps)

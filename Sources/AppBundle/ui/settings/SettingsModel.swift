@@ -8,6 +8,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
     case gettingStarted
     case workspaces
     case appRules
+    case bar
     case shortcuts
     case general
 
@@ -18,6 +19,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
             case .gettingStarted: "Getting Started"
             case .workspaces: "Workspaces"
             case .appRules: "Apps"
+            case .bar: "Workspace Bar"
             case .shortcuts: "Keyboard Shortcuts"
             case .general: "General"
         }
@@ -28,6 +30,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
             case .gettingStarted: "sparkles"
             case .workspaces: "square.grid.3x3"
             case .appRules: "app.badge.checkmark"
+            case .bar: "dock.rectangle"
             case .shortcuts: "keyboard"
             case .general: "gearshape"
         }

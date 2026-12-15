@@ -30,6 +30,7 @@ public func menuBar(viewModel: TrayMenuModel) -> some Scene { // todo should it 
                 .keyboardShortcut(",", modifiers: .command)
             Button("Keyboard Shortcuts…") { SettingsModel.shared.open(.shortcuts) }
             Button("Assign Apps to Workspaces…") { SettingsModel.shared.open(.appRules) }
+            BarMenuToggle()
             Divider()
             if let token: RunSessionGuard = .isServerEnabled {
                 Text("Workspaces:")

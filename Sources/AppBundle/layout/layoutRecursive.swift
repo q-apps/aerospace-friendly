@@ -106,7 +106,7 @@ extension Window {
     @MainActor
     fileprivate func layoutFullscreen(_ context: LayoutContext) {
         let monitorRect = noOuterGapsInFullscreen
-            ? context.workspace.workspaceMonitorInfo.visibleRect
+            ? context.workspace.workspaceMonitorInfo.visibleRectWithoutBar
             : context.workspace.workspaceMonitorInfo.visibleRectPaddedByOuterGaps
         setAxFrame(monitorRect.topLeftCorner, CGSize(width: monitorRect.width, height: monitorRect.height))
     }
