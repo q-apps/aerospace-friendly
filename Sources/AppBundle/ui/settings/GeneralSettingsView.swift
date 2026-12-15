@@ -1,0 +1,95 @@
+import AppKit
+import Common
+import SwiftUI
+
+struct GeneralSettingsView: View {
+    @EnvironmentObject var model: SettingsModel
+    @State private var confirmReset = false
+
+    var body: some View {
+        _ = model.configGeneration
+        return Form {
+            Section {
+                Toggle("Start AeroSpace when I log in", isOn: boolBinding(\.startAtLogin, current: config.startAtLogin))
+                Toggle("Focus follows mouse", isOn: boolBinding(\.focusFollowsMouse, current: config.focusFollowsMouse.enabled))
+                    .help("Windows get focus when you hover over them, without clicking")
+                Toggle("Don't let apps be hidden with ⌘H", isOn: boolBinding(\.automaticallyUnhideMacosHiddenApps, current: config.automaticallyUnhideMacosHiddenApps))
+                    .help("Hidden apps are brought back automatically. Useful if you hit ⌘H by accident.")
+            } header: {
+                Text("General")
+            }
+
+            Section {
+                Picker("New workspaces start with", selection: layoutBinding) {
+                    Text("Tiles (side by side)").tag("tiles")
+                    Text("Accordion (stacked)").tag("accordion")
+                }
+                Stepper(value: gapBinding(\.innerGap, current: constantValue(config.gaps.inner.horizontal)), in: 0 ... 64, step: 2) {
+                    Text("Space between windows: \(model.settings.innerGap ?? constantValue(config.gaps.inner.horizontal)) pt")
+                }
+                Stepper(value: gapBinding(\.outerGap, current: constantValue(config.gaps.outer.top)), in: 0 ... 64, step: 2) {
+                    Text("Space around the screen edges: \(model.settings.outerGap ?? constantValue(config.gaps.outer.top)) pt")
+                }
+            } header: {
+                Text("Look")
+            }
+
+            Section {
+                HStack {
+                    Button("Open config file") { openConfigFileInEditor() }
+                    Button("Reload config") { model.reloadConfig() }
+                    Button("Show settings file in Finder") {
+                        let url = uiSettingsUrl()
+                        if FileManager.default.fileExists(atPath: url.path) {
+                            NSWorkspace.shared.activateFileViewerSelecting([url])
+                        } else {
+                            NSWorkspace.shared.open(url.deletingLastPathComponent())
+                        }
+                    }
+                }
+                Text("Settings you change in this window are saved to \(uiSettingsUrl().path) and applied on top of " +
+                    "\(configUrl.path). The config file itself is never modified, so anything you write there by hand keeps working.")
+                    .font(.footnote)
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Reset everything changed in this window…", role: .destructive) { confirmReset = true }
+            } header: {
+                Text("Advanced")
+            }
+        }
+        .formStyle(.grouped)
+        .confirmationDialog("Reset all settings made in this window?", isPresented: $confirmReset) {
+            Button("Reset", role: .destructive) { model.resetAllUiSettings() }
+        } message: {
+            Text("Workspaces, app assignments and the options above go back to what your config file says.")
+        }
+    }
+
+    private func constantValue(_ value: DynamicConfigValue<Int>) -> Int {
+        switch value {
+            case .constant(let v): v
+            case .perMonitor(_, let defaultValue): defaultValue
+        }
+    }
+
+    private func boolBinding(_ keyPath: WritableKeyPath<UiSettings, Bool?>, current: Bool) -> Binding<Bool> {
+        Binding(
+            get: { model.settings[keyPath: keyPath] ?? current },
+            set: { newValue in model.update { $0[keyPath: keyPath] = newValue } },
+        )
+    }
+
+    private func gapBinding(_ keyPath: WritableKeyPath<UiSettings, Int?>, current: Int) -> Binding<Int> {
+        Binding(
+            get: { model.settings[keyPath: keyPath] ?? current },
+            set: { newValue in model.update { $0[keyPath: keyPath] = newValue } },
+        )
+    }
+
+    private var layoutBinding: Binding<String> {
+        Binding(
+            get: { model.settings.defaultLayout ?? config.defaultRootContainerLayout.rawValue },
+            set: { newValue in model.update { $0.defaultLayout = newValue } },
+        )
+    }
+}

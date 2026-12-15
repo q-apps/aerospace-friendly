@@ -7,6 +7,7 @@ import SwiftUI
 struct AeroSpaceApp: App {
     @StateObject var viewModel = TrayMenuModel.shared
     @StateObject var messageModel = MessageModel.shared
+    @StateObject var settingsModel = SettingsModel.shared
     @Environment(\.openWindow) var openWindow: OpenWindowAction
 
     init() {
@@ -20,6 +21,10 @@ struct AeroSpaceApp: App {
                 if message != nil {
                     openWindow(id: messageWindowId)
                 }
+            }
+        getSettingsWindow(settingsModel: settingsModel)
+            .onChangeCompat(of: settingsModel.openRequest) { _ in
+                openWindow(id: settingsWindowId)
             }
     }
 }

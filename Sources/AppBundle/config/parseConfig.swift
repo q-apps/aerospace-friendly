@@ -44,7 +44,9 @@ func readConfig(forceConfigUrl: URL?) -> ReadConfigResult {
         let msg = "Can't read contents of \(configUrl.path.singleQuoted) as a utf8 string: \(error.localizedDescription)"
         return .fatal(configUrl: configUrl, message: msg)
     }
-    return ReadConfigResult(configUrl: configUrl, parseConfigResult: parseConfig(configStr))
+    // UI settings (Settings window) are layered only on top of the user-facing config, never on top of the bootstrap
+    let uiSettings: UiSettingsLoadResult? = forceConfigUrl == nil ? loadUiSettings() : nil
+    return ReadConfigResult(configUrl: configUrl, parseConfigResult: parseConfig(configStr, uiSettings: uiSettings))
 }
 
 struct ConfigParseDiagnostic: Error, Equatable {
@@ -238,10 +240,10 @@ struct ParseConfigResult {
     var allowReloadConfig: Bool { errors.allSatisfy { !$0.preventConfigReload } }
 }
 
-@MainActor func parseConfig(_ rawToml: String) -> ParseConfigResult {
+@MainActor func parseConfig(_ rawToml: String, uiSettings: UiSettingsLoadResult? = nil) -> ParseConfigResult {
     var errors = NonCopyable([ConfigParseDiagnostic]())
 
-    let rawTable: OrderedJson.JsonDict
+    var rawTable: OrderedJson.JsonDict
     do {
         let dict: [String: Any] = try .init(try TOMLTable(source: rawToml))
         let json = tomlAnyToOrderedJsonRecursive(any: dict, .emptyRoot, &errors.value)
@@ -262,6 +264,12 @@ struct ParseConfigResult {
         ?? .min
 
     var c = ConfigParserContext(configVersion: configVersion, errors: errors.consume(), warnings: [ConfigParseDiagnostic]())
+
+    switch uiSettings {
+        case .success(let uiSettings)?: uiSettings.apply(to: &rawTable, configVersion: configVersion)
+        case .failure(let msg)?: c.warnings.append(.init(.emptyRoot, "Settings window: \(msg)"))
+        case nil: break
+    }
 
     var config = rawTable.parseTable(Config(), configParser, .emptyRoot, &c, allowEmpty: true)
     config.configVersion = configVersion

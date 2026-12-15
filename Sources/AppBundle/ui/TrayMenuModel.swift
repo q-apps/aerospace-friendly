@@ -72,6 +72,7 @@ enum AxPermissionStatus: Equatable {
         items.insert(mode, at: 0)
     }
     TrayMenuModel.shared.trayItems = items
+    SettingsModel.shared.refreshLiveIfVisible()
 }
 
 struct WorkspaceViewModel: Hashable {
