@@ -17,7 +17,7 @@ enum WorkspaceBar {
         while panels.count > monitors.count { panels.removeLast().close() }
         while panels.count < monitors.count { panels.append(BarPanel()) }
         for (panel, monitor) in zip(panels, monitors) {
-            panel.show(BarContent(visibleWorkspace: monitor.visibleWorkspace), on: screens[monitor.monitorAppKitNsScreenScreensId - 1])
+            panel.show(BarContent(monitor: monitor), on: screens[monitor.monitorAppKitNsScreenScreensId - 1])
         }
     }
 

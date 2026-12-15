@@ -57,6 +57,7 @@ final class Workspace: TreeNode, NonLeafTreeNodeObject, Hashable, Comparable {
             let ws = Workspace.get(byName: wsName)
             check(ws.forceAssignedMonitorInfo?.bindWorkspace(ws) != false)
         }
+        assignWorkspacesToRankedMonitors()
     }
 
     @MainActor static func garbageCollectUnusedWorkspaces() {

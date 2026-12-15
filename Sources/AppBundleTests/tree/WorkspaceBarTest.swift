@@ -37,22 +37,24 @@ struct WorkspaceBarTest {
         assertEquals(fit(20, 730), [20, 700]) // Doesn't fit. Must be resized
     }
 
-    @Test func testContent() {
+    @Test func testAppsOfAllWorkspaces() {
+        config.persistentWorkspaces = ["a", "b", "c"]
+        Workspace.garbageCollectUnusedWorkspaces()
         let a = Workspace.get(byName: "a")
         let window1 = TestWindow.new(id: 1, parent: a.rootTilingContainer)
         TestWindow.new(id: 2, parent: a.floatingWindowsContainer)
+        TestWindow.new(id: 3, parent: Workspace.get(byName: "b").rootTilingContainer)
         assertTrue(window1.focusWindow())
-        config.floatingWorkspaces = ["a"]
 
-        let content = BarContent(visibleWorkspace: a)
-        assertEquals(content.workspaces.filter(\.isVisible).map(\.name), ["a"])
-        assertEquals(content.workspaces.first { $0.name == "a" }?.isFloating, true)
-        assertEquals(content.apps.count, 1) // One item per app
-        assertEquals(Set(content.apps.first.orDie().windowIds), [1, 2])
-        assertEquals(content.apps.first?.isFocused, true)
-
-        config.bar.showAllWorkspaces = false
-        assertEquals(BarContent(visibleWorkspace: a).workspaces.map(\.name), ["a"])
+        for mode in UiBar.Workspaces.allCases {
+            config.bar.workspaces = mode
+            let items = BarContent(monitor: mainMonitorInfo).workspaces
+            assertEquals(items.map(\.name), ["a", "b", "c"])
+            assertEquals(items.map(\.isFocused), [true, false, false])
+            // One item per app. Workspaces that aren't visible show their apps as well
+            assertEquals(items.map { $0.apps.map { Set($0.windowIds) } }, [[[1, 2]], [[3]], []])
+            assertEquals(items.map { $0.apps.map(\.isFocused) }, [[true], [false], []])
+        }
     }
 
     @Test func testWindowToFocus() {
@@ -64,7 +66,7 @@ struct WorkspaceBarTest {
     }
 
     @Test func testSettings() throws {
-        let decoded = try JSONDecoder().decode(UiSettings.self, from: Data(#"{"bar": {"enabled": true, "height": 500}}"#.utf8))
+        let decoded = try JSONDecoder().decode(UiSettings.self, from: Data(#"{"bar": {"enabled": true, "height": 500, "appLabels": "both", "showAllWorkspaces": true}}"#.utf8))
         assertEquals(decoded.bar.enabled, true)
         assertEquals(decoded.bar.height, 48)
         assertEquals(decoded.bar.position, .bottom)

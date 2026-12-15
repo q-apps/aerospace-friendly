@@ -58,6 +58,7 @@ extension Workspace {
     }
 
     @MainActor var forceAssignedMonitorInfo: MonitorInfo? {
+        if let rank = config.workspaceMonitorRanks[name] { return resolveMonitorRank(rank, globalUnsortedMonitorInfos) }
         guard let monitorDescriptions = config.workspaceToMonitorForceAssignment[name] else { return nil }
         let sortedMonitors = globalSortedMonitorInfos
         return monitorDescriptions.lazy

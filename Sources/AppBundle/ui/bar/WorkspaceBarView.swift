@@ -13,17 +13,9 @@ struct WorkspaceBarView: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            HStack(spacing: 4) {
-                ForEach(content.workspaces) { workspaceItem($0) }
-            }
-            .fixedSize()
-            Divider().frame(height: height * 0.55)
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 4) {
-                    ForEach(content.apps) { appItem($0) }
-                    if content.apps.isEmpty {
-                        Text("No windows").foregroundColor(.secondary)
-                    }
+                HStack(spacing: 6) {
+                    ForEach(content.workspaces) { workspaceItem($0) }
                 }
                 .frame(height: height)
             }
@@ -52,45 +44,37 @@ struct WorkspaceBarView: View {
     }
 
     private func workspaceItem(_ item: BarContent.WorkspaceItem) -> some View {
-        Button { onWorkspaceClick(item.name) } label: {
-            HStack(spacing: 4) {
-                Text(item.name).fontWeight(.semibold)
-                if item.isFloating {
-                    Image(systemName: "macwindow.on.rectangle").imageScale(.small).opacity(0.7)
-                }
+        HStack(spacing: 3) {
+            Button { onWorkspaceClick(item.name) } label: {
+                Text(item.name)
+                    .fontWeight(.semibold)
+                    .foregroundColor(item.isFocused ? .white : .primary)
+                    .padding(.horizontal, 5)
+                    .frame(minWidth: itemHeight - 6)
+                    .frame(height: itemHeight)
+                    .contentShape(Rectangle())
             }
-            .padding(.horizontal, 8)
-            .frame(minWidth: itemHeight)
-            .frame(height: itemHeight)
-            .foregroundColor(item.isVisible ? .white : .primary)
-            .background(RoundedRectangle(cornerRadius: 6).fill(item.isVisible ? Color.accentColor : Color.primary.opacity(0.08)))
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .help("Go to \(item.name)" + (item.shortcut.map { " (\($0))" } ?? ""))
+            ForEach(item.apps) { appItem($0) }
         }
-        .buttonStyle(.plain)
-        .help("Go to workspace \(item.name)" + (item.shortcut.map { " (\($0))" } ?? ""))
+        .padding(.horizontal, 3)
+        .background(RoundedRectangle(cornerRadius: 6).fill(item.isFocused ? Color.accentColor : Color.primary.opacity(0.08)))
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.accentColor, lineWidth: item.isVisible && !item.isFocused ? 1.5 : 0))
+        .fixedSize()
     }
 
     private func appItem(_ item: BarContent.AppItem) -> some View {
         Button { onAppClick(item) } label: {
-            HStack(spacing: 5) {
-                if content.bar.appLabels != .names {
-                    AppIconView(bundlePath: item.bundlePath, appId: item.appId, size: (height * 0.6).rounded())
-                }
-                if content.bar.appLabels != .icons {
-                    Text(item.name)
-                }
-                if item.windowIds.count > 1 {
-                    Text("\(item.windowIds.count)").foregroundColor(.secondary)
-                }
-            }
-            .padding(.horizontal, 7)
-            .frame(height: itemHeight)
-            .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(item.isFocused ? 0.16 : 0)))
-            .contentShape(Rectangle())
+            AppIconView(bundlePath: item.bundlePath, appId: item.appId, size: (height * 0.6).rounded())
+                .padding(.horizontal, 2)
+                .frame(height: itemHeight - 2)
+                .background(RoundedRectangle(cornerRadius: 5).fill(Color.white.opacity(item.isFocused ? 0.35 : 0)))
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .fixedSize()
         .help(item.windowIds.count > 1 ? "\(item.name): \(item.windowIds.count) windows" : item.name)
+        .accessibilityLabel(item.name)
     }
 }
 

@@ -306,6 +306,7 @@ struct ParseConfigResult {
     // Workspaces from the Settings window. Applied after the 'config-version = 1' fallback above on purpose
     if case .success(let uiSettings)? = uiSettings, let managed = uiSettings.managedWorkspaces {
         config.persistentWorkspaces = managed.map(\.name).toOrderedSet()
+        for workspace in managed { config.workspaceMonitorRanks[workspace.name] = workspace.monitor }
     }
 
     if config.enableNormalizationFlattenContainers {

@@ -18,6 +18,8 @@ struct UiWorkspace: Codable, Equatable, Hashable, Identifiable, Sendable {
     var key: String?
     /// tiles | accordion | floating. nil means the global default layout
     var layout: String? = nil
+    /// 1 - main, 2 - second, 3 - third, 4 - fourth. nil means any monitor. See: ``resolveMonitorRank``
+    var monitor: Int? = nil
     var id: String { name }
 
     var isFloating: Bool { layout == UiWorkspace.floatingLayout }

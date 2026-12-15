@@ -19,7 +19,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
             case .gettingStarted: "Getting Started"
             case .workspaces: "Workspaces"
             case .appRules: "Apps"
-            case .bar: "Workspace Bar"
+            case .bar: "Bar"
             case .shortcuts: "Keyboard Shortcuts"
             case .general: "General"
         }
@@ -54,6 +54,7 @@ struct SettingsWorkspaceRow: Hashable, Identifiable {
     let name: String
     let key: String?
     let layout: String?
+    let monitor: Int?
     var id: String { name }
     var isFloating: Bool { layout == UiWorkspace.floatingLayout }
 }
@@ -139,10 +140,10 @@ public final class SettingsModel: ObservableObject {
     var workspaceRows: [SettingsWorkspaceRow] {
         _ = configGeneration
         if let managed = settings.managedWorkspaces {
-            return managed.map { SettingsWorkspaceRow(name: $0.name, key: $0.key, layout: $0.layout) }
+            return managed.map { SettingsWorkspaceRow(name: $0.name, key: $0.key, layout: $0.layout, monitor: $0.monitor) }
         }
         let keys = inferWorkspaceKeysFromConfig().keys
-        return config.persistentWorkspaces.map { SettingsWorkspaceRow(name: $0, key: keys[$0], layout: nil) }
+        return config.persistentWorkspaces.map { SettingsWorkspaceRow(name: $0, key: keys[$0], layout: nil, monitor: nil) }
     }
 
     var effectiveWorkspaceModifier: String {
@@ -188,7 +189,7 @@ public final class SettingsModel: ObservableObject {
         return nil
     }
 
-    func addWorkspace(name: String, key: String?, layout: String? = nil) {
+    func addWorkspace(name: String, key: String?, layout: String? = nil, monitor: Int? = nil) {
         update { s in
             adoptWorkspaces(&s)
             if let key { // A key can only belong to one workspace
@@ -196,7 +197,7 @@ public final class SettingsModel: ObservableObject {
                     s.workspaces[i].key = nil
                 }
             }
-            s.workspaces.append(UiWorkspace(name: name, key: key, layout: layout))
+            s.workspaces.append(UiWorkspace(name: name, key: key, layout: layout, monitor: monitor))
         }
     }
 
@@ -252,6 +253,14 @@ public final class SettingsModel: ObservableObject {
         update { s in
             adoptWorkspaces(&s)
             for i in s.workspaces.indices where s.workspaces[i].name == name { s.workspaces[i].layout = layout }
+        }
+    }
+
+    /// nil = any monitor. Otherwise, one-based rank of the monitor
+    func setWorkspaceMonitor(_ name: String, monitor: Int?) {
+        update { s in
+            adoptWorkspaces(&s)
+            for i in s.workspaces.indices where s.workspaces[i].name == name { s.workspaces[i].monitor = monitor }
         }
     }
 

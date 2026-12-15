@@ -39,12 +39,13 @@ extension Rect {
     }
     let monitor = workspace.workspaceMonitorInfo
     if !config.bar.reserveSpace || !config.bar.isShown(onMainMonitor: monitor.isMain) { return }
-    if fittedWorkspaces.contains(workspace.name) || isLeftMouseButtonDown { return }
+    let key = "\(workspace.name) \(monitor.rect.topLeftCorner)" // Once per monitor
+    if fittedWorkspaces.contains(key) || isLeftMouseButtonDown { return }
     let container = monitor.visibleRectWithoutBar
     for window in workspace.floatingWindows {
         guard let rect = try await window.getAxRect(.cancellable), monitor.rect.contains(rect.center) else { continue }
         guard let new = rect.fittedVertically(into: container) else { continue }
         window.setAxFrame(new.topLeftCorner, new.height == rect.height ? nil : CGSize(width: new.width, height: new.height))
     }
-    fittedWorkspaces.insert(workspace.name)
+    fittedWorkspaces.insert(key)
 }

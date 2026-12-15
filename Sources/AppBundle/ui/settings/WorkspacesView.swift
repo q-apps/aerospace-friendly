@@ -11,7 +11,7 @@ struct WorkspacesView: View {
             VStack(alignment: .leading, spacing: 16) {
                 PageHeader(
                     title: "Workspaces",
-                    subtitle: "Create the workspaces you need and set up each one: its shortcut, its layout and the apps that open in it.",
+                    subtitle: "Create the workspaces you need and set up each one: its shortcut, its layout, its monitor and the apps that open in it.",
                 )
                 toolbar
                 ForEach(model.workspaceRows) { row in
@@ -99,6 +99,13 @@ struct WorkspaceCard: View {
                 ))
                 .labelsHidden()
             }
+            setting("Monitor") {
+                MonitorPicker(monitor: Binding(
+                    get: { row.monitor },
+                    set: { model.setWorkspaceMonitor(row.name, monitor: $0) },
+                ))
+                .labelsHidden()
+            }
             setting("Apps that open here") { apps }
         }
         .padding(16)
@@ -116,7 +123,7 @@ struct WorkspaceCard: View {
 
     private var header: some View {
         HStack(spacing: 12) {
-            Text("Workspace \(row.name)").font(.title2.weight(.semibold))
+            Text(row.name).font(.title2.weight(.semibold))
             Spacer()
             Button("Go to Workspace") { model.focusWorkspace(row.name) }
             Button("Delete…", role: .destructive) { confirmDelete = true }
@@ -180,6 +187,7 @@ struct NewWorkspaceSheet: View {
     @State private var name: String = ""
     @State private var key: String = ""
     @State private var layout: String = ""
+    @State private var monitor: Int? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -190,6 +198,7 @@ struct NewWorkspaceSheet: View {
                 .textFieldStyle(.roundedBorder)
             KeyPicker(workspace: name, key: $key)
             LayoutPicker(layout: $layout)
+            MonitorPicker(monitor: $monitor)
             if let error = trimmedName.isEmpty ? nil : model.validateNewWorkspaceName(trimmedName) {
                 Text(error).foregroundColor(.red).font(.callout)
             }
@@ -197,7 +206,7 @@ struct NewWorkspaceSheet: View {
                 Spacer()
                 Button("Cancel") { isPresented = false }.keyboardShortcut(.cancelAction)
                 Button("Create") {
-                    model.addWorkspace(name: trimmedName, key: key.isEmpty ? nil : key, layout: layout.isEmpty ? nil : layout)
+                    model.addWorkspace(name: trimmedName, key: key.isEmpty ? nil : key, layout: layout.isEmpty ? nil : layout, monitor: monitor)
                     isPresented = false
                 }
                 .keyboardShortcut(.defaultAction)
@@ -281,4 +290,33 @@ struct LayoutPicker: View {
             default: "Uses the layout from General settings."
         }
     }
+}
+
+let monitorRankNames = ["Main", "Second", "Third", "Fourth"]
+
+struct MonitorPicker: View {
+    @Binding var monitor: Int?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Picker("Monitor", selection: $monitor) {
+                Text("Any").tag(Int?.none)
+                ForEach(monitorRankNames.indices, id: \.self) { Text(monitorRankNames[$0]).tag(Int?.some($0 + 1)) }
+            }
+            .pickerStyle(.segmented)
+            Text(monitorExplanation(monitor, monitorNames: sortedByRank(globalUnsortedMonitorInfos).map(\.name)))
+                .font(.callout)
+                .foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+func monitorExplanation(_ rank: Int?, monitorNames: [String]) -> String {
+    guard let rank else { return "Opens on whichever monitor you're using." }
+    let index = min(rank, monitorNames.count) - 1
+    guard let name = monitorNames.getOrNil(atIndex: index) else { return "" }
+    return rank <= monitorNames.count
+        ? "Always on \(name)."
+        : "That monitor isn't connected, so it's on \(name) (\(monitorRankNames[index].lowercased())) for now."
 }

@@ -1,13 +1,15 @@
 import AppKit
 import Common
 
-/// Everything that the workspace bar of a single monitor shows
+/// Everything that the bar of a single monitor shows
 struct BarContent: Equatable {
     struct WorkspaceItem: Equatable, Identifiable {
         let name: String
         let shortcut: String?
+        let isFocused: Bool
+        /// Visible on some monitor, not necessarily focused
         let isVisible: Bool
-        let isFloating: Bool
+        let apps: [AppItem]
         var id: String { name }
     }
 
@@ -22,29 +24,30 @@ struct BarContent: Equatable {
 
     var bar: UiBar
     var workspaces: [WorkspaceItem]
-    var apps: [AppItem]
     var mode: String?
 }
 
 extension BarContent {
-    @MainActor init(visibleWorkspace: Workspace) {
+    @MainActor init(monitor: MonitorInfo) {
         let model = SettingsModel.shared
         let modifier = model.effectiveWorkspaceModifier
-        bar = config.bar
-        var rows = model.workspaceRows.map { (name: $0.name, key: $0.key) }
+        let focus = globalFocus
+        let keys = Dictionary(model.workspaceRows.map { ($0.name, $0.key) }, uniquingKeysWith: { a, _ in a })
+        let names = config.persistentWorkspaces.elements
         // Monitors must always show some workspace. If there are more monitors than workspaces, it's not in the list
-        if !rows.contains(where: { $0.name == visibleWorkspace.name }) { rows.append((visibleWorkspace.name, nil)) }
-        workspaces = rows
-            .filter { config.bar.showAllWorkspaces || $0.name == visibleWorkspace.name }
-            .map { row in
+        let unlisted = Workspace.all.filter { !names.contains($0.name) && ($0.isVisible || !$0.isEffectivelyEmpty) }
+        bar = config.bar
+        workspaces = (names.map { Workspace.get(byName: $0) } + unlisted)
+            .filter { config.bar.workspaces == .all || $0.workspaceMonitorInfo.rect.topLeftCorner == monitor.rect.topLeftCorner }
+            .map { workspace in
                 WorkspaceItem(
-                    name: row.name,
-                    shortcut: row.key.map { prettyShortcut("\(modifier)-\($0)") },
-                    isVisible: row.name == visibleWorkspace.name,
-                    isFloating: config.floatingWorkspaces.contains(row.name),
+                    name: workspace.name,
+                    shortcut: keys[workspace.name].flatMap { $0 }.map { prettyShortcut("\(modifier)-\($0)") },
+                    isFocused: workspace == focus.workspace,
+                    isVisible: workspace.isVisible,
+                    apps: barApps(workspace.allLeafWindowsRecursive, focused: focus.windowOrNil),
                 )
             }
-        apps = barApps(visibleWorkspace.allLeafWindowsRecursive, focused: globalFocus.windowOrNil)
         mode = activeMode?.takeIf { $0 != mainModeId }
     }
 }

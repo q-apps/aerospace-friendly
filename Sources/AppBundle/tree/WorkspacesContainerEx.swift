@@ -41,7 +41,11 @@ extension WorkspacesContainer {
     {
         return prev
     }
-    if let candidate = container.mostRecentChild as? Workspace {
+    if let candidate = container.mostRecentChild as? Workspace, isValidAssignment(workspace: candidate, point: point) {
+        return candidate
+    }
+    // The most recent workspace may be about to move to another monitor
+    if let candidate = container.children.filterIsInstance(of: Workspace.self).last(where: { isValidAssignment(workspace: $0, point: point) }) {
         return candidate
     }
     return (1 ... Int.max).lazy
