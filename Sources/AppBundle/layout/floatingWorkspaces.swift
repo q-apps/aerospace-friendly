@@ -32,3 +32,11 @@ extension Workspace {
         }
     }
 }
+
+/// The configured layout is only used when the root container gets created. If the user changes the layout of a workspace
+/// that is already in use, it must be applied explicitly
+@MainActor func applyChangedWorkspaceLayouts(old: [String: Layout]) {
+    for workspace in Workspace.all where old[workspace.name] != config.workspaceLayouts[workspace.name] {
+        workspace.rootTilingContainer.layout = config.workspaceLayouts[workspace.name] ?? config.defaultRootContainerLayout
+    }
+}

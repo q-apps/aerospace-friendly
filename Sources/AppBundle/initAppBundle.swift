@@ -57,6 +57,7 @@ import Foundation
 @MainActor
 private func smartLayoutAtStartup() {
     let workspace = globalFocus.workspace
+    if config.workspaceLayouts[workspace.name] != nil { return } // The user explicitly picked the layout
     let root = workspace.rootTilingContainer
     switch root.children.count <= 3 {
         case true: root.layout = .tiles

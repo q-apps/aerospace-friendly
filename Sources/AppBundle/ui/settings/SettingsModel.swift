@@ -223,6 +223,12 @@ public final class SettingsModel: ObservableObject {
             for i in s.workspaces.indices where s.workspaces[i].name == name { s.workspaces[i].name = newName }
             for i in s.appRules.indices where s.appRules[i].workspace == name { s.appRules[i].workspace = newName }
         }
+        // Workspaces are identified by name. Bring the open windows along, otherwise they are left in the old workspace
+        guard let old = live.first(where: { $0.name == name }) else { return }
+        runCommands(
+            old.windows.map { "move-node-to-workspace --window-id \($0.id) \(newName)" } +
+                (old.isFocused ? ["workspace \(newName)"] : []),
+        )
     }
 
     func setWorkspaceKey(_ name: String, key: String?) {

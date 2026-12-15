@@ -51,7 +51,9 @@ struct ReloadConfigResult {
     if parseResult.allowReloadConfig && !args.dryRun {
         TrayMenuModel.shared.lastReloadConfigContainedWarnings = containsWarnings
         resetHotKeys()
+        let oldWorkspaceLayouts = config.workspaceLayouts
         config = parseResult.config
+        applyChangedWorkspaceLayouts(old: oldWorkspaceLayouts)
         configUrl = result.configUrl
         await activateMode_nonCancellable(activeMode)
         syncStartAtLogin()
