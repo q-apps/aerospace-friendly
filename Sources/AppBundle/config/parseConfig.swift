@@ -150,6 +150,9 @@ private let configParser: [String: any ParserProtocol<Config>] = [
     "automatically-unhide-macos-hidden-apps": Parser(\.automaticallyUnhideMacosHiddenApps, parseBool),
     "accordion-padding": Parser(\.accordionPadding, parseInt),
     persistentWorkspacesKey: Parser(\.persistentWorkspaces, parsePersistentWorkspaces),
+    "floating-workspaces": Parser(\.floatingWorkspaces, parseStringSet),
+    "floating-app-ids": Parser(\.floatingAppIds, parseStringSet),
+    "workspace-layout": Parser(\.workspaceLayouts, parseWorkspaceLayouts),
     "exec-on-workspace-change": Parser(\.execOnWorkspaceChange, parseArrayOfStrings),
     "exec": Parser(\.execConfig, parseExecConfig),
 
@@ -266,7 +269,7 @@ struct ParseConfigResult {
     var c = ConfigParserContext(configVersion: configVersion, errors: errors.consume(), warnings: [ConfigParseDiagnostic]())
 
     switch uiSettings {
-        case .success(let uiSettings)?: uiSettings.apply(to: &rawTable, configVersion: configVersion)
+        case .success(let uiSettings)?: uiSettings.apply(to: &rawTable)
         case .failure(let msg)?: c.warnings.append(.init(.emptyRoot, "Settings window: \(msg)"))
         case nil: break
     }
@@ -296,6 +299,11 @@ struct ParseConfigResult {
             }
             + (config.workspaceToMonitorForceAssignment).keys)
             .toOrderedSet()
+    }
+
+    // Workspaces from the Settings window. Applied after the 'config-version = 1' fallback above on purpose
+    if case .success(let uiSettings)? = uiSettings, let managed = uiSettings.managedWorkspaces {
+        config.persistentWorkspaces = managed.map(\.name).toOrderedSet()
     }
 
     if config.enableNormalizationFlattenContainers {
@@ -401,6 +409,24 @@ private func parseStartupRootContainerLayout(_ raw: OrderedJson, _ backtrace: Co
 private func parseLayout(_ raw: OrderedJson, _ backtrace: ConfigBacktrace) -> ResOrConfigParseDiagnostic<Layout> {
     parseString(raw, backtrace)
         .flatMap { $0.parseLayout().toResult(.init(backtrace, "Can't parse layout '\($0)'")) }
+}
+
+private func parseStringSet(_ raw: OrderedJson, _ backtrace: ConfigBacktrace) -> ResOrConfigParseDiagnostic<OrderedSet<String>> {
+    parseArrayOfStrings(raw, backtrace).map { $0.toOrderedSet() }
+}
+
+private func parseWorkspaceLayouts(_ raw: OrderedJson, _ backtrace: ConfigBacktrace) -> ResOrConfigParseDiagnostic<[String: Layout]> {
+    guard let table = raw.asDictOrNil else {
+        return .failure(expectedActualTypeDiagnostic(expected: .table, actual: raw.tomlType, backtrace))
+    }
+    var result: [String: Layout] = [:]
+    for (workspace, value) in table {
+        switch parseLayout(value, backtrace + .key(workspace)) {
+            case .success(let layout): result[workspace] = layout
+            case .failure(let err): return .failure(err)
+        }
+    }
+    return .success(result)
 }
 
 private func skipParsing<T: Sendable>(_ value: T) -> @Sendable (_ raw: OrderedJson, _ backtrace: ConfigBacktrace) -> ResOrConfigParseDiagnostic<T> {

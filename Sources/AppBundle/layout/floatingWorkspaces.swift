@@ -1,0 +1,34 @@
+import AppKit
+import Common
+
+// Floating workspaces: workspaces where nothing is tiled (see `floating-workspaces` config option / Settings window).
+// Every window that lands in such a workspace becomes floating. When a window that was floated only because of
+// its workspace is moved to a regular workspace, it gets tiled again.
+
+@MainActor private var windowsFloatedByWorkspace: Set<OpaqueWindowId> = []
+
+extension Workspace {
+    @MainActor var isFloatingWorkspace: Bool { config.floatingWorkspaces.contains(name) }
+}
+
+@MainActor func markFloatedByWorkspace(_ windowId: OpaqueWindowId) {
+    windowsFloatedByWorkspace.insert(windowId)
+}
+
+@MainActor func enforceFloatingWorkspaces() async {
+    windowsFloatedByWorkspace = windowsFloatedByWorkspace.filter { Window.get(byId: $0) != nil }
+    for workspace in Workspace.all {
+        if workspace.isFloatingWorkspace {
+            for window in workspace.rootTilingContainer.allLeafWindowsRecursive {
+                window.bindAsFloatingWindow(to: workspace)
+                windowsFloatedByWorkspace.insert(window.windowId)
+            }
+        } else if !windowsFloatedByWorkspace.isEmpty {
+            for window in workspace.floatingWindows where windowsFloatedByWorkspace.contains(window.windowId) {
+                windowsFloatedByWorkspace.remove(window.windowId)
+                if config.floatingAppIds.contains(window.app.rawAppBundleId ?? "") { continue }
+                _ = try? await window.relayoutWindow(on: workspace, .nonCancellable, forceTile: true)
+            }
+        }
+    }
+}

@@ -16,7 +16,18 @@ struct UiWorkspace: Codable, Equatable, Hashable, Identifiable, Sendable {
     /// Key (e.g. "1" or "b") used together with `UiSettings.workspaceModifier`.
     /// `<modifier>-<key>` switches to the workspace, `<modifier>-shift-<key>` moves the focused window there.
     var key: String?
+    /// tiles | accordion | floating. nil means the global default layout
+    var layout: String? = nil
     var id: String { name }
+
+    var isFloating: Bool { layout == UiWorkspace.floatingLayout }
+    static let floatingLayout = "floating"
+}
+
+struct UiApp: Codable, Equatable, Hashable, Identifiable, Sendable {
+    var appId: String
+    var appName: String
+    var id: String { appId }
 }
 
 struct UiAppRule: Codable, Equatable, Hashable, Identifiable, Sendable {
@@ -28,12 +39,18 @@ struct UiAppRule: Codable, Equatable, Hashable, Identifiable, Sendable {
 }
 
 struct UiSettings: Codable, Equatable, Sendable {
-    /// nil means "use workspaces from the TOML config"
-    var workspaces: [UiWorkspace]? = nil
-    /// When the workspace list is managed here, drop the TOML shortcuts that point at workspaces that are not in the list
+    static let defaultWorkspaces = [UiWorkspace(name: "1", key: "1")]
+
+    /// By default AeroSpace starts with a single workspace; the user adds more as they go
+    var workspaces: [UiWorkspace] = UiSettings.defaultWorkspaces
+    /// Escape hatch for people who manage workspaces in the TOML config
+    var useConfigFileWorkspaces: Bool = false
+    /// Drop the TOML shortcuts that point at workspaces that are not in the list
     var pruneUnmanagedWorkspaceShortcuts: Bool = true
     var workspaceModifier: String = "alt"
     var appRules: [UiAppRule] = []
+    /// Apps that always float, in every workspace
+    var floatingApps: [UiApp] = []
 
     // General. nil means "use the value from the TOML config"
     var startAtLogin: Bool? = nil
@@ -48,10 +65,12 @@ struct UiSettings: Codable, Equatable, Sendable {
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = UiSettings()
-        workspaces = try c.decodeIfPresent([UiWorkspace].self, forKey: .workspaces)
+        workspaces = try c.decodeIfPresent([UiWorkspace].self, forKey: .workspaces) ?? d.workspaces
+        useConfigFileWorkspaces = try c.decodeIfPresent(Bool.self, forKey: .useConfigFileWorkspaces) ?? d.useConfigFileWorkspaces
         pruneUnmanagedWorkspaceShortcuts = try c.decodeIfPresent(Bool.self, forKey: .pruneUnmanagedWorkspaceShortcuts) ?? d.pruneUnmanagedWorkspaceShortcuts
         workspaceModifier = try c.decodeIfPresent(String.self, forKey: .workspaceModifier) ?? d.workspaceModifier
         appRules = try c.decodeIfPresent([UiAppRule].self, forKey: .appRules) ?? []
+        floatingApps = try c.decodeIfPresent([UiApp].self, forKey: .floatingApps) ?? []
         startAtLogin = try c.decodeIfPresent(Bool.self, forKey: .startAtLogin)
         focusFollowsMouse = try c.decodeIfPresent(Bool.self, forKey: .focusFollowsMouse)
         automaticallyUnhideMacosHiddenApps = try c.decodeIfPresent(Bool.self, forKey: .automaticallyUnhideMacosHiddenApps)
@@ -60,7 +79,8 @@ struct UiSettings: Codable, Equatable, Sendable {
         defaultLayout = try c.decodeIfPresent(String.self, forKey: .defaultLayout)
     }
 
-    var isEmpty: Bool { self == UiSettings() }
+    /// Workspaces managed by the Settings window, or nil if the TOML config manages them
+    var managedWorkspaces: [UiWorkspace]? { useConfigFileWorkspaces ? nil : workspaces }
 }
 
 // MARK: - Storage
@@ -112,7 +132,7 @@ private extension ClosedRange where Bound == String {
 
 extension UiSettings {
     func workspaceBindings() -> [(binding: String, command: String)] {
-        (workspaces ?? []).flatMap { ws -> [(binding: String, command: String)] in
+        (managedWorkspaces ?? []).flatMap { ws -> [(binding: String, command: String)] in
             guard let key = ws.key?.takeIf({ !$0.isEmpty }) else { return [] }
             return [
                 ("\(workspaceModifier)-\(key)", "workspace \(ws.name)"),
@@ -133,7 +153,7 @@ extension UiSettings {
     }
 
     /// Applies the UI settings on top of the raw (already decoded) TOML table
-    func apply(to raw: inout OrderedJson.JsonDict, configVersion: ConfigVersion) {
+    func apply(to raw: inout OrderedJson.JsonDict) {
         if let startAtLogin { raw["start-at-login"] = .bool(startAtLogin) }
         if let automaticallyUnhideMacosHiddenApps { raw["automatically-unhide-macos-hidden-apps"] = .bool(automaticallyUnhideMacosHiddenApps) }
         if let defaultLayout { raw["default-root-container-layout"] = .string(defaultLayout) }
@@ -154,18 +174,30 @@ extension UiSettings {
             raw["gaps"] = .dict(gaps)
         }
 
-        if let workspaces, configVersion >= ._2 {
-            raw["persistent-workspaces"] = .array(workspaces.map { .string($0.name) })
+        // Per-workspace layouts. Floating workspaces don't tile at all
+        let managed = managedWorkspaces ?? []
+        let floating = managed.filter(\.isFloating).map { OrderedJson.string($0.name) }
+        if !floating.isEmpty {
+            raw["floating-workspaces"] = .array((raw["floating-workspaces"]?.asArrayOrNil ?? []) + floating)
+        }
+        let layouts = managed.filter { $0.layout == "tiles" || $0.layout == "accordion" }
+        if !layouts.isEmpty {
+            var table = raw["workspace-layout"]?.asDictOrNil ?? [:]
+            for ws in layouts { table[ws.name] = .string(ws.layout.orDie()) }
+            raw["workspace-layout"] = .dict(table)
+        }
+        if !floatingApps.isEmpty {
+            raw["floating-app-ids"] = .array((raw["floating-app-ids"]?.asArrayOrNil ?? []) + floatingApps.map { .string($0.appId) })
         }
 
         // Workspace shortcuts
         let generated = workspaceBindings()
-        let managedNames = Set((workspaces ?? []).map(\.name))
-        if workspaces != nil || !generated.isEmpty {
+        let managedNames = Set(managed.map(\.name))
+        if managedWorkspaces != nil || !generated.isEmpty {
             var modes = raw["mode"]?.asDictOrNil ?? [:]
             var main = modes[mainModeId]?.asDictOrNil ?? [:]
             var bindings = main["binding"]?.asDictOrNil ?? [:]
-            if workspaces != nil && pruneUnmanagedWorkspaceShortcuts {
+            if managedWorkspaces != nil && pruneUnmanagedWorkspaceShortcuts {
                 bindings = bindings.filter { _, value in
                     guard let target = value.asStringOrNil.flatMap(workspaceTargetOfSimpleCommand) else { return true }
                     return managedNames.contains(target)

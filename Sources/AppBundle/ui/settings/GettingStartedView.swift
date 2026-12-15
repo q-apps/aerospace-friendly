@@ -30,7 +30,9 @@ struct GettingStartedView: View {
                     icon: "square.grid.3x3",
                     title: "Workspaces are like separate desktops",
                     text: "Each workspace holds its own set of windows. Switch to one and only its windows are shown. " +
-                        "The menu bar icon shows which workspace you're on.",
+                        "You start with one workspace and can add more whenever you like. Each one has its own settings: " +
+                        "a shortcut key, a layout, and the apps that open in it. Set a workspace to Floating " +
+                        "if you want normal, untiled macOS windows there.",
                     shortcuts: [
                         ("Go to a workspace", firstWs.map { prettyShortcut("\(mod)-\($0.key!)") + "  (\(prettyModifiers(mod)) + its key)" }),
                         ("Send the focused window to a workspace", firstWs.map { prettyShortcut("\(mod)-shift-\($0.key!)") + "  (\(prettyModifiers(mod))⇧ + its key)" }),

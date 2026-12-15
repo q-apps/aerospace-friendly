@@ -10,13 +10,44 @@ struct UiSettingsTest {
         try! String(contentsOf: projectRoot.appending(component: "docs/config-examples/default-config.toml"), encoding: .utf8)
     }
 
-    @Test func testEmptyUiSettingsChangeNothing() {
+    @Test func testDefaultIsSingleWorkspace() {
+        let result = parseConfig(defaultToml, uiSettings: .success(UiSettings()))
+        assertEquals(result.errors, [])
+        assertEquals(Array(result.config.persistentWorkspaces), ["1"])
+        let bindings = result.config.modes[mainModeId]!.bindings.values
+        assertEquals(bindings.first { $0.descriptionWithKeyNotation == "alt-1" }?.commands.shellOfCommandsDescription, "workspace 1")
+        assertTrue(bindings.first { $0.descriptionWithKeyNotation == "alt-2" } == nil)
+    }
+
+    @Test func testDefaultIsSingleWorkspaceForConfigVersion1() {
+        let result = parseConfig("", uiSettings: .success(UiSettings()))
+        assertEquals(result.errors, [])
+        assertEquals(Array(result.config.persistentWorkspaces), ["1"])
+    }
+
+    @Test func testConfigFileWorkspaces() {
+        var s = UiSettings()
+        s.useConfigFileWorkspaces = true
         let plain = parseConfig(defaultToml)
-        let layered = parseConfig(defaultToml, uiSettings: .success(UiSettings()))
+        let layered = parseConfig(defaultToml, uiSettings: .success(s))
         assertEquals(layered.errors, [])
         assertEquals(layered.config.persistentWorkspaces, plain.config.persistentWorkspaces)
         assertEquals(layered.config.modes, plain.config.modes)
-        assertEquals(layered.config.onWindowDetected.count, plain.config.onWindowDetected.count)
+    }
+
+    @Test func testFloatingWorkspacesLayoutsAndFloatingApps() {
+        var s = UiSettings()
+        s.workspaces = [
+            UiWorkspace(name: "1", key: "1", layout: "floating"),
+            UiWorkspace(name: "2", key: "2", layout: "accordion"),
+            UiWorkspace(name: "3", key: "3"),
+        ]
+        s.floatingApps = [UiApp(appId: "com.apple.calculator", appName: "Calculator")]
+        let result = parseConfig(defaultToml, uiSettings: .success(s))
+        assertEquals(result.errors, [])
+        assertEquals(Array(result.config.floatingWorkspaces), ["1"])
+        assertEquals(result.config.workspaceLayouts, ["2": .accordion])
+        assertEquals(Array(result.config.floatingAppIds), ["com.apple.calculator"])
     }
 
     @Test func testWorkspacesAndShortcuts() {

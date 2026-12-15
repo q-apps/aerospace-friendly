@@ -233,11 +233,20 @@ extension Window {
 @MainActor
 private func unbindAndGetBindingDataForNewWindow(_ windowId: OpaqueWindowId, _ macApp: MacApp, _ workspace: Workspace, window: Window?, _ cm: CancellationMode) async throws -> ResOrTimeout<BindingData> {
     let windowLevel = try await macApp.getWindowLevel(windowId, cm)
-    return try await macApp.getAxUiElementWindowType(windowId, windowLevel, cm).map { windowType in
+    return try await macApp.getAxUiElementWindowType(windowId, windowLevel, cm).map { windowType -> BindingData in
         switch windowType {
-            case .popup: BindingData(parent: macosPopupWindowsContainer, adaptiveWeight: WEIGHT_AUTO, index: INDEX_BIND_LAST)
-            case .dialog: BindingData(parent: workspace.floatingWindowsContainer, adaptiveWeight: WEIGHT_AUTO, index: INDEX_BIND_LAST)
-            case .window: unbindAndGetBindingDataForNewTilingWindow(workspace, window: window)
+            case .popup:
+                return BindingData(parent: macosPopupWindowsContainer, adaptiveWeight: WEIGHT_AUTO, index: INDEX_BIND_LAST)
+            case .dialog:
+                return BindingData(parent: workspace.floatingWindowsContainer, adaptiveWeight: WEIGHT_AUTO, index: INDEX_BIND_LAST)
+            case .window:
+                // Floating workspaces (Settings window) and always-floating apps never get tiled
+                if workspace.isFloatingWorkspace || config.floatingAppIds.contains(macApp.rawAppBundleId ?? "") {
+                    if workspace.isFloatingWorkspace { markFloatedByWorkspace(windowId) }
+                    window?.unbindFromParent()
+                    return BindingData(parent: workspace.floatingWindowsContainer, adaptiveWeight: WEIGHT_AUTO, index: INDEX_BIND_LAST)
+                }
+                return unbindAndGetBindingDataForNewTilingWindow(workspace, window: window)
         }
     }
 }

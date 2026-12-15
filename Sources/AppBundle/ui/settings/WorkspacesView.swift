@@ -7,6 +7,7 @@ struct WorkspacesView: View {
     @EnvironmentObject var model: SettingsModel
     @State private var showNewWorkspaceSheet = false
     @State private var editKeyFor: String? = nil
+    @State private var configureWorkspace: String? = nil
 
     private let columns = [GridItem(.adaptive(minimum: 250, maximum: 400), spacing: 14, alignment: .top)]
 
@@ -21,13 +22,8 @@ struct WorkspacesView: View {
                 toolbar
                 LazyVGrid(columns: columns, alignment: .leading, spacing: 14) {
                     ForEach(cards, id: \.name) { card in
-                        WorkspaceCard(card: card, modifier: model.effectiveWorkspaceModifier, editKeyFor: $editKeyFor)
+                        WorkspaceCard(card: card, modifier: model.effectiveWorkspaceModifier, editKeyFor: $editKeyFor, configureWorkspace: $configureWorkspace)
                     }
-                }
-                if model.settings.workspaces != nil {
-                    Button("Go back to the workspaces from my config file") { model.stopManagingWorkspaces() }
-                        .buttonStyle(.link)
-                        .font(.footnote)
                 }
             }
             .padding(24)
@@ -37,6 +33,9 @@ struct WorkspacesView: View {
         }
         .sheet(item: Binding(get: { editKeyFor.map(IdentifiableString.init) }, set: { editKeyFor = $0?.value })) { item in
             WorkspaceKeySheet(workspace: item.value, isPresented: Binding(get: { editKeyFor != nil }, set: { if !$0 { editKeyFor = nil } }))
+        }
+        .sheet(item: Binding(get: { configureWorkspace.map(IdentifiableString.init) }, set: { configureWorkspace = $0?.value })) { item in
+            WorkspaceSettingsSheet(workspace: item.value, isPresented: Binding(get: { configureWorkspace != nil }, set: { if !$0 { configureWorkspace = nil } }))
         }
     }
 
@@ -68,6 +67,7 @@ struct WorkspacesView: View {
     struct Card: Hashable {
         let name: String
         let key: String?
+        let layout: String?
         let live: LiveWorkspace?
         let isPersistent: Bool
     }
@@ -75,10 +75,10 @@ struct WorkspacesView: View {
     private var cards: [Card] {
         let rows = model.workspaceRows
         let liveByName = Dictionary(model.live.map { ($0.name, $0) }, uniquingKeysWith: { a, _ in a })
-        var result = rows.map { Card(name: $0.name, key: $0.key, live: liveByName[$0.name], isPersistent: true) }
+        var result = rows.map { Card(name: $0.name, key: $0.key, layout: $0.layout, live: liveByName[$0.name], isPersistent: true) }
         let known = Set(rows.map(\.name))
         // Workspaces that exist right now but are not in the list (e.g. created by a shortcut from the config file)
-        result += model.live.filter { !known.contains($0.name) }.map { Card(name: $0.name, key: nil, live: $0, isPersistent: false) }
+        result += model.live.filter { !known.contains($0.name) }.map { Card(name: $0.name, key: nil, layout: nil, live: $0, isPersistent: false) }
         if model.hideEmptyWorkspaces {
             result = result.filter { !($0.live?.windows.isEmpty ?? true) || $0.live?.isVisible == true }
         }
@@ -100,6 +100,7 @@ struct WorkspaceCard: View {
     let card: WorkspacesView.Card
     let modifier: String
     @Binding var editKeyFor: String?
+    @Binding var configureWorkspace: String?
     @State private var isDropTargeted = false
 
     var body: some View {
@@ -147,6 +148,13 @@ struct WorkspaceCard: View {
                 KeyBadge(text: prettyShortcut("\(modifier)-\(key)"))
                     .help("Press \(prettyShortcut("\(modifier)-\(key)")) to go here, \(prettyShortcut("\(modifier)-shift-\(key)")) to send the focused window here")
             }
+            if let layout = card.layout {
+                Label(layoutTitle(layout), systemImage: layoutIcon(layout))
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .labelStyle(.iconOnly)
+                    .help(layoutTitle(layout))
+            }
             if card.live?.isVisible == true {
                 Text(card.live?.isFocused == true ? "Focused" : "Visible")
                     .font(.caption.weight(.semibold))
@@ -161,8 +169,19 @@ struct WorkspaceCard: View {
             }
             .buttonStyle(.borderless)
             .help("Go to workspace \(card.name)")
+            Button {
+                configureWorkspace = card.name
+            } label: {
+                Image(systemName: "slider.horizontal.3")
+            }
+            .buttonStyle(.borderless)
+            .help("Configure workspace \(card.name)")
+            .disabled(!card.isPersistent)
             Menu {
                 Button("Go to workspace") { model.focusWorkspace(card.name) }
+                if card.isPersistent {
+                    Button("Configure workspace…") { configureWorkspace = card.name }
+                }
                 Button(card.key == nil ? "Add keyboard shortcut…" : "Change keyboard shortcut…") { editKeyFor = card.name }
                 if card.key != nil {
                     Button("Remove keyboard shortcut") { model.setWorkspaceKey(card.name, key: nil) }
@@ -231,6 +250,15 @@ struct WindowRow: View {
                 }
             }
             Button(window.isFloating ? "Tile this window" : "Make this window float") { model.toggleFloating(window.id) }
+            if let appId = window.appId {
+                if model.isAlwaysFloating(appId) {
+                    Button("Stop always floating \(window.appName)") { model.removeFloatingApp(appId) }
+                } else {
+                    Button("Always float \(window.appName), in every workspace") {
+                        model.addFloatingApp(appId: appId, appName: window.appName, applyToOpenWindowsNow: true)
+                    }
+                }
+            }
         }
     }
 }
@@ -240,6 +268,7 @@ struct NewWorkspaceSheet: View {
     @Binding var isPresented: Bool
     @State private var name: String = ""
     @State private var key: String = ""
+    @State private var layout: String = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -249,6 +278,7 @@ struct NewWorkspaceSheet: View {
             TextField("Name", text: $name)
                 .textFieldStyle(.roundedBorder)
             KeyPicker(workspace: name, key: $key)
+            LayoutPicker(layout: $layout)
             if let error = trimmedName.isEmpty ? nil : model.validateNewWorkspaceName(trimmedName) {
                 Text(error).foregroundColor(.red).font(.callout)
             }
@@ -256,7 +286,7 @@ struct NewWorkspaceSheet: View {
                 Spacer()
                 Button("Cancel") { isPresented = false }.keyboardShortcut(.cancelAction)
                 Button("Create") {
-                    model.addWorkspace(name: trimmedName, key: key.isEmpty ? nil : key)
+                    model.addWorkspace(name: trimmedName, key: key.isEmpty ? nil : key, layout: layout.isEmpty ? nil : layout)
                     isPresented = false
                 }
                 .keyboardShortcut(.defaultAction)
@@ -339,4 +369,149 @@ struct KeyPicker: View {
         let owner = model.workspaceRows.first { $0.key == k && $0.name != workspace }
         return prettyShortcut("\(model.effectiveWorkspaceModifier)-\(k)") + (owner.map { "   (used by \($0.name))" } ?? "")
     }
+}
+
+func layoutTitle(_ layout: String?) -> String {
+    switch layout {
+        case "tiles": "Tiles"
+        case "accordion": "Accordion"
+        case UiWorkspace.floatingLayout: "Floating (no tiling)"
+        default: "Default"
+    }
+}
+
+func layoutIcon(_ layout: String?) -> String {
+    switch layout {
+        case "tiles": "rectangle.split.3x1"
+        case "accordion": "rectangle.stack"
+        case UiWorkspace.floatingLayout: "macwindow.on.rectangle"
+        default: "rectangle.split.3x1"
+    }
+}
+
+struct LayoutPicker: View {
+    @Binding var layout: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Picker("Layout", selection: $layout) {
+                Text("Default").tag("")
+                Text("Tiles").tag("tiles")
+                Text("Accordion").tag("accordion")
+                Text("Floating").tag(UiWorkspace.floatingLayout)
+            }
+            .pickerStyle(.segmented)
+            Text(explanation)
+                .font(.callout)
+                .foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var explanation: String {
+        switch layout {
+            case "tiles": "Windows are placed side by side and fill the screen."
+            case "accordion": "Windows are stacked on top of each other, with a little peek of each."
+            case UiWorkspace.floatingLayout: "Nothing is tiled. Every window here floats and you move and resize it yourself, like normal macOS."
+            default: "Uses the layout from General settings."
+        }
+    }
+}
+
+struct WorkspaceSettingsSheet: View {
+    @EnvironmentObject var model: SettingsModel
+    let workspace: String
+    @Binding var isPresented: Bool
+    @State private var name: String = ""
+    @State private var showAddApp = false
+    @State private var confirmDelete = false
+
+    private var row: SettingsWorkspaceRow? { model.workspaceRows.first { $0.name == workspace } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Workspace \(workspace)").font(.title2.weight(.semibold))
+
+            GroupBox("Name") {
+                HStack {
+                    TextField("Name", text: $name).textFieldStyle(.roundedBorder)
+                    Button("Rename") {
+                        model.renameWorkspace(workspace, to: trimmedName)
+                        isPresented = false
+                    }
+                    .disabled(trimmedName == workspace || renameError != nil)
+                }
+                if let renameError, trimmedName != workspace {
+                    Text(renameError).font(.callout).foregroundColor(.red).frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+
+            GroupBox("Keyboard shortcut") {
+                KeyPicker(workspace: workspace, key: Binding(
+                    get: { row?.key ?? "" },
+                    set: { model.setWorkspaceKey(workspace, key: $0.isEmpty ? nil : $0) },
+                ))
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            GroupBox("Layout") {
+                LayoutPicker(layout: Binding(
+                    get: { row?.layout ?? "" },
+                    set: { model.setWorkspaceLayout(workspace, layout: $0.isEmpty ? nil : $0) },
+                ))
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            GroupBox("Apps that always open here") {
+                VStack(alignment: .leading, spacing: 6) {
+                    let rules = model.appRules(forWorkspace: workspace)
+                    if rules.isEmpty {
+                        Text("None yet.").foregroundColor(.secondary)
+                    }
+                    ForEach(rules) { rule in
+                        HStack {
+                            AppIconView(bundlePath: nil, appId: rule.appId, size: 20)
+                            Text(rule.appName)
+                            if rule.floating {
+                                Text("floating").font(.caption).foregroundColor(.secondary)
+                            }
+                            Spacer()
+                            Button {
+                                model.removeAppRule(rule.appId)
+                            } label: {
+                                Image(systemName: "minus.circle")
+                            }
+                            .buttonStyle(.borderless)
+                            .help("Stop opening \(rule.appName) here")
+                        }
+                    }
+                    Button("Add an App…") { showAddApp = true }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            HStack {
+                Button("Delete Workspace…", role: .destructive) { confirmDelete = true }
+                Spacer()
+                Button("Done") { isPresented = false }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 520)
+        .onAppear { name = workspace }
+        .sheet(isPresented: $showAddApp) {
+            AppPickerSheet(mode: .assign(presetWorkspace: workspace), isPresented: $showAddApp)
+        }
+        .confirmationDialog("Delete workspace \(workspace)?", isPresented: $confirmDelete) {
+            Button("Delete", role: .destructive) {
+                model.removeWorkspace(workspace)
+                isPresented = false
+            }
+        } message: {
+            Text("Its shortcut and app assignments are removed too. Windows in it stay open.")
+        }
+    }
+
+    private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var renameError: String? { trimmedName.isEmpty ? "Name can't be empty" : model.validateNewWorkspaceName(trimmedName) }
 }

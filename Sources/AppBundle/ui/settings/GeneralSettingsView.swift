@@ -52,6 +52,11 @@ struct GeneralSettingsView: View {
                     .font(.footnote)
                     .foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                Toggle("Use the workspace list from my config file instead", isOn: Binding(
+                    get: { model.settings.useConfigFileWorkspaces },
+                    set: { model.useConfigFileWorkspaces($0) },
+                ))
+                .help("For people who manage persistent-workspaces and workspace shortcuts by hand in the config file")
                 Button("Reset everything changed in this window…", role: .destructive) { confirmReset = true }
             } header: {
                 Text("Advanced")

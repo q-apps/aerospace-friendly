@@ -17,7 +17,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
         switch self {
             case .gettingStarted: "Getting Started"
             case .workspaces: "Workspaces"
-            case .appRules: "App Assignments"
+            case .appRules: "Apps"
             case .shortcuts: "Keyboard Shortcuts"
             case .general: "General"
         }
@@ -56,7 +56,9 @@ struct LiveWorkspace: Hashable, Identifiable {
 struct SettingsWorkspaceRow: Hashable, Identifiable {
     let name: String
     let key: String?
+    let layout: String?
     var id: String { name }
+    var isFloating: Bool { layout == UiWorkspace.floatingLayout }
 }
 
 @MainActor
@@ -132,6 +134,10 @@ public final class SettingsModel: ObservableObject {
         }
     }
 
+    func appRules(forWorkspace name: String) -> [UiAppRule] {
+        settings.appRules.filter { $0.workspace == name }
+    }
+
     func resetAllUiSettings() {
         update { $0 = UiSettings() }
     }
@@ -141,23 +147,24 @@ public final class SettingsModel: ObservableObject {
     /// The workspace list as the user sees it: either managed by the Settings window, or derived from the TOML config
     var workspaceRows: [SettingsWorkspaceRow] {
         _ = configGeneration
-        if let managed = settings.workspaces {
-            return managed.map { SettingsWorkspaceRow(name: $0.name, key: $0.key) }
+        if let managed = settings.managedWorkspaces {
+            return managed.map { SettingsWorkspaceRow(name: $0.name, key: $0.key, layout: $0.layout) }
         }
         let keys = inferWorkspaceKeysFromConfig().keys
-        return config.persistentWorkspaces.map { SettingsWorkspaceRow(name: $0, key: keys[$0]) }
+        return config.persistentWorkspaces.map { SettingsWorkspaceRow(name: $0, key: keys[$0], layout: nil) }
     }
 
     var effectiveWorkspaceModifier: String {
-        settings.workspaces != nil ? settings.workspaceModifier : inferWorkspaceKeysFromConfig().modifier
+        settings.managedWorkspaces != nil ? settings.workspaceModifier : inferWorkspaceKeysFromConfig().modifier
     }
 
     /// Converts the TOML workspace list into a Settings-managed list, keeping the existing shortcuts
     private func adoptWorkspaces(_ s: inout UiSettings) {
-        if s.workspaces != nil { return }
+        if !s.useConfigFileWorkspaces { return }
         let (modifier, keys) = inferWorkspaceKeysFromConfig()
         s.workspaceModifier = modifier
         s.workspaces = config.persistentWorkspaces.map { UiWorkspace(name: $0, key: keys[$0]) }
+        s.useConfigFileWorkspaces = false
     }
 
     private func inferWorkspaceKeysFromConfig() -> (modifier: String, keys: [String: String]) {
@@ -190,43 +197,52 @@ public final class SettingsModel: ObservableObject {
         return nil
     }
 
-    func addWorkspace(name: String, key: String?) {
+    func addWorkspace(name: String, key: String?, layout: String? = nil) {
         update { s in
             adoptWorkspaces(&s)
             if let key { // A key can only belong to one workspace
-                for i in s.workspaces!.indices where s.workspaces![i].key == key {
-                    s.workspaces![i].key = nil
+                for i in s.workspaces.indices where s.workspaces[i].key == key {
+                    s.workspaces[i].key = nil
                 }
             }
-            s.workspaces?.append(UiWorkspace(name: name, key: key))
+            s.workspaces.append(UiWorkspace(name: name, key: key, layout: layout))
         }
     }
 
     func removeWorkspace(_ name: String) {
         update { s in
             adoptWorkspaces(&s)
-            s.workspaces?.removeAll { $0.name == name }
+            s.workspaces.removeAll { $0.name == name }
             s.appRules.removeAll { $0.workspace == name }
+        }
+    }
+
+    func renameWorkspace(_ name: String, to newName: String) {
+        update { s in
+            adoptWorkspaces(&s)
+            for i in s.workspaces.indices where s.workspaces[i].name == name { s.workspaces[i].name = newName }
+            for i in s.appRules.indices where s.appRules[i].workspace == name { s.appRules[i].workspace = newName }
         }
     }
 
     func setWorkspaceKey(_ name: String, key: String?) {
         update { s in
             adoptWorkspaces(&s)
-            for i in s.workspaces!.indices {
-                if s.workspaces![i].name == name {
-                    s.workspaces![i].key = key
-                } else if key != nil && s.workspaces![i].key == key {
-                    s.workspaces![i].key = nil
+            for i in s.workspaces.indices {
+                if s.workspaces[i].name == name {
+                    s.workspaces[i].key = key
+                } else if key != nil && s.workspaces[i].key == key {
+                    s.workspaces[i].key = nil
                 }
             }
         }
     }
 
-    func moveWorkspaces(from source: IndexSet, to destination: Int) {
+    /// nil = default layout, "tiles", "accordion" or "floating"
+    func setWorkspaceLayout(_ name: String, layout: String?) {
         update { s in
             adoptWorkspaces(&s)
-            s.workspaces?.move(fromOffsets: source, toOffset: destination)
+            for i in s.workspaces.indices where s.workspaces[i].name == name { s.workspaces[i].layout = layout }
         }
     }
 
@@ -237,11 +253,37 @@ public final class SettingsModel: ObservableObject {
         }
     }
 
-    func stopManagingWorkspaces() {
+    func useConfigFileWorkspaces(_ value: Bool) {
         update { s in
-            s.workspaces = nil
-            s.workspaceModifier = UiSettings().workspaceModifier
+            if value {
+                s.useConfigFileWorkspaces = true
+            } else {
+                adoptWorkspaces(&s)
+            }
         }
+    }
+
+    // MARK: - Always-floating apps
+
+    func addFloatingApp(appId: String, appName: String, applyToOpenWindowsNow: Bool) {
+        update { s in
+            if !s.floatingApps.contains(where: { $0.appId == appId }) {
+                s.floatingApps.append(UiApp(appId: appId, appName: appName))
+            }
+        }
+        if applyToOpenWindowsNow {
+            let ids = live.flatMap(\.windows).filter { $0.appId == appId && !$0.isFloating }.map(\.id)
+            runCommands(ids.map { "layout --window-id \($0) floating" })
+        }
+    }
+
+    func removeFloatingApp(_ appId: String) {
+        update { s in s.floatingApps.removeAll { $0.appId == appId } }
+    }
+
+    func isAlwaysFloating(_ appId: String?) -> Bool {
+        guard let appId else { return false }
+        return settings.floatingApps.contains { $0.appId == appId }
     }
 
     /// Which existing (non workspace) shortcut a given key would replace
@@ -270,8 +312,8 @@ public final class SettingsModel: ObservableObject {
                 s.appRules.append(UiAppRule(appId: appId, appName: appName, workspace: workspace, floating: floating))
             }
             // Make sure the target workspace shows up in the list
-            if s.workspaces != nil && !(s.workspaces ?? []).contains(where: { $0.name == workspace }) {
-                s.workspaces?.append(UiWorkspace(name: workspace, key: nil))
+            if !s.useConfigFileWorkspaces && !s.workspaces.contains(where: { $0.name == workspace }) {
+                s.workspaces.append(UiWorkspace(name: workspace, key: nil))
             }
         }
         if moveOpenWindowsNow {

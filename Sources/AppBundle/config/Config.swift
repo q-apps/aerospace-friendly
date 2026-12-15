@@ -48,6 +48,12 @@ struct Config: Withable {
     var accordionPadding: Int = 30
     var enableNormalizationOppositeOrientationForNestedContainers: Bool = true
     var persistentWorkspaces: OrderedSet<String> = []
+    /// Workspaces where nothing is tiled: every window in them floats
+    var floatingWorkspaces: OrderedSet<String> = []
+    /// Apps (bundle ids) whose windows always float, in every workspace
+    var floatingAppIds: OrderedSet<String> = []
+    /// Per-workspace layout of the root container (overrides defaultRootContainerLayout)
+    var workspaceLayouts: [String: Layout] = [:]
     var execOnWorkspaceChange: [String] = [] // todo deprecate
     var keyMapping = KeyMapping()
     var execConfig: ExecConfig = ExecConfig()

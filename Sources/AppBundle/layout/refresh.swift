@@ -161,6 +161,7 @@ private func layoutWorkspaces() async throws {
         }
         return
     }
+    await enforceFloatingWorkspaces()
     let monitors = globalUnsortedMonitorInfos
     var monitorToOptimalHideCorner: [Point: OptimalHideCorner] = [:]
     for monitor in monitors {
