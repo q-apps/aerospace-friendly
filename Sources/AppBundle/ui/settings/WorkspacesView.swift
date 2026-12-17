@@ -7,22 +7,33 @@ struct WorkspacesView: View {
     @State private var showNewWorkspaceSheet = false
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                PageHeader(
-                    title: "Workspaces",
-                    subtitle: "Create the workspaces you need and set up each one: its shortcut, its layout, its monitor and the apps that open in it.",
-                )
-                toolbar
-                ForEach(model.workspaceRows) { row in
-                    WorkspaceCard(row: row)
-                }
-            }
-            .padding(24)
+        ScrollViewReader { proxy in
+            ScrollView { page }
+                .onAppear { scrollToRenamed(proxy, model.renamingWorkspace) }
+                .onChangeCompat(of: model.renamingWorkspace) { scrollToRenamed(proxy, $0) }
         }
         .sheet(isPresented: $showNewWorkspaceSheet) {
             NewWorkspaceSheet(isPresented: $showNewWorkspaceSheet)
         }
+        .onDisappear { model.renamingWorkspace = nil }
+    }
+
+    private var page: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            PageHeader(
+                title: "Workspaces",
+                subtitle: "Create the workspaces you need and set up each one: its name, shortcut, layout, monitor and the apps that open in it.",
+            )
+            toolbar
+            ForEach(model.workspaceRows) { row in
+                WorkspaceCard(row: row)
+            }
+        }
+        .padding(24)
+    }
+
+    private func scrollToRenamed(_ proxy: ScrollViewProxy, _ workspace: String?) {
+        if let workspace { proxy.scrollTo(workspace) }
     }
 
     private var toolbar: some View {
@@ -57,34 +68,13 @@ func prettyModifiers(_ modifiers: String) -> String {
 struct WorkspaceCard: View {
     @EnvironmentObject var model: SettingsModel
     let row: SettingsWorkspaceRow
-    @State private var name: String
     @State private var showAddApp = false
     @State private var confirmDelete = false
-
-    init(row: SettingsWorkspaceRow) {
-        self.row = row
-        _name = State(initialValue: row.name)
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             header
             Divider()
-            setting("Name") {
-                HStack {
-                    TextField("Name", text: $name)
-                        .textFieldStyle(.roundedBorder)
-                        .labelsHidden()
-                        .frame(maxWidth: 220)
-                        .onSubmit(rename)
-                    if trimmedName != row.name {
-                        Button("Rename", action: rename).disabled(renameError != nil)
-                    }
-                }
-                if let renameError {
-                    Text(renameError).font(.callout).foregroundColor(.red)
-                }
-            }
             setting("Shortcut") {
                 KeyPicker(workspace: row.name, key: Binding(
                     get: { row.key ?? "" },
@@ -94,8 +84,8 @@ struct WorkspaceCard: View {
             }
             setting("Layout") {
                 LayoutPicker(layout: Binding(
-                    get: { row.layout ?? "" },
-                    set: { model.setWorkspaceLayout(row.name, layout: $0.isEmpty ? nil : $0) },
+                    get: { row.layout },
+                    set: { model.setWorkspaceLayout(row.name, layout: $0) },
                 ))
                 .labelsHidden()
             }
@@ -114,21 +104,34 @@ struct WorkspaceCard: View {
         .sheet(isPresented: $showAddApp) {
             AppPickerSheet(mode: .assign(presetWorkspace: row.name), isPresented: $showAddApp)
         }
-        .confirmationDialog("Delete workspace \(row.name)?", isPresented: $confirmDelete) {
+        .confirmationDialog("Delete workspace \(workspaceDisplayName(row.name))?", isPresented: $confirmDelete) {
             Button("Delete", role: .destructive) { model.removeWorkspace(row.name) }
         } message: {
-            Text("Its settings are removed. Windows in it stay open and move to workspace \(model.workspaceAfterRemoving(row.name) ?? "").")
+            Text("Its settings are removed. Windows in it stay open and move to workspace \(workspaceDisplayName(model.workspaceAfterRemoving(row.name) ?? "")).")
         }
     }
 
     private var header: some View {
         HStack(spacing: 12) {
-            Text(row.name).font(.title2.weight(.semibold))
+            if model.renamingWorkspace == row.name {
+                WorkspaceNameEditor(name: row.name)
+            } else {
+                Button { model.renamingWorkspace = row.name } label: {
+                    HStack(spacing: 6) {
+                        Text(workspaceDisplayName(row.name)).font(.title2.weight(.semibold))
+                        Image(systemName: "pencil").foregroundColor(.secondary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Rename")
+                .accessibilityLabel("Rename \(workspaceDisplayName(row.name))")
+            }
             Spacer()
-            Button("Go to Workspace") { model.focusWorkspace(row.name) }
+            Button("Go to Workspace") { model.focusWorkspace(row.name) }.fixedSize()
             Button("Delete…", role: .destructive) { confirmDelete = true }
                 .disabled(model.workspaceAfterRemoving(row.name) == nil)
-                .help(model.workspaceAfterRemoving(row.name) == nil ? "You need at least one workspace" : "Delete workspace \(row.name)")
+                .help(model.workspaceAfterRemoving(row.name) == nil ? "You need at least one workspace" : "Delete workspace \(workspaceDisplayName(row.name))")
         }
     }
 
@@ -169,15 +172,49 @@ struct WorkspaceCard: View {
         }
         Button("Add an App…") { showAddApp = true }
     }
+}
 
-    private func rename() {
-        if trimmedName != row.name && renameError == nil { model.renameWorkspace(row.name, to: trimmedName) }
+/// Return or a click elsewhere saves the name, Esc cancels
+private struct WorkspaceNameEditor: View {
+    @EnvironmentObject var model: SettingsModel
+    let name: String
+    @State private var text: String
+    @FocusState private var isFocused: Bool
+
+    init(name: String) {
+        self.name = name
+        _text = State(initialValue: workspaceDisplayName(name))
     }
 
-    private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var renameError: String? {
-        if trimmedName == row.name { return nil }
-        return trimmedName.isEmpty ? "Name can't be empty" : model.validateNewWorkspaceName(trimmedName)
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                TextField("Name", text: $text)
+                    .textFieldStyle(.roundedBorder)
+                    .labelsHidden()
+                    .font(.title3)
+                    .frame(width: 220)
+                    .focused($isFocused)
+                    .onSubmit { if error == nil { finish(save: true) } }
+                    .onExitCommand { finish(save: false) }
+                Button("Save") { finish(save: true) }.disabled(error != nil).fixedSize()
+            }
+            if let error { Text(error).font(.callout).foregroundColor(.red) }
+        }
+        .onAppear { DispatchQueue.main.async { isFocused = true } } // Doesn't work until the field is in the window
+        .onChangeCompat(of: isFocused) { if !$0 { finish(save: error == nil) } }
+    }
+
+    private func finish(save: Bool) {
+        if model.renamingWorkspace != name { return } // Already finished
+        model.renamingWorkspace = nil
+        if save && newName != name { model.renameWorkspace(name, to: newName) }
+    }
+
+    private var newName: String { workspaceName(fromUserInput: text) }
+    private var error: String? {
+        if newName == name { return nil }
+        return newName.isEmpty ? "Name can't be empty" : model.validateNewWorkspaceName(newName)
     }
 }
 
@@ -186,13 +223,13 @@ struct NewWorkspaceSheet: View {
     @Binding var isPresented: Bool
     @State private var name: String = ""
     @State private var key: String = ""
-    @State private var layout: String = ""
+    @State private var layout: String = UiWorkspace.tilesLayout
     @State private var monitor: Int? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("New Workspace").font(.title2.weight(.semibold))
-            Text("Give it a short name, like a number, a letter or a word such as \"Web\" or \"Code\".")
+            Text("Give it a short name, like a number, a letter or a few words such as \"Web\" or \"3D printing\".")
                 .foregroundColor(.secondary)
             TextField("Name", text: $name)
                 .textFieldStyle(.roundedBorder)
@@ -206,7 +243,7 @@ struct NewWorkspaceSheet: View {
                 Spacer()
                 Button("Cancel") { isPresented = false }.keyboardShortcut(.cancelAction)
                 Button("Create") {
-                    model.addWorkspace(name: trimmedName, key: key.isEmpty ? nil : key, layout: layout.isEmpty ? nil : layout, monitor: monitor)
+                    model.addWorkspace(name: trimmedName, key: key.isEmpty ? nil : key, layout: layout, monitor: monitor)
                     isPresented = false
                 }
                 .keyboardShortcut(.defaultAction)
@@ -222,7 +259,7 @@ struct NewWorkspaceSheet: View {
         }
     }
 
-    private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var trimmedName: String { workspaceName(fromUserInput: name) }
 }
 
 struct KeyPicker: View {
@@ -245,7 +282,7 @@ struct KeyPicker: View {
                     .foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if let owner = model.workspaceRows.first(where: { $0.key == key && $0.name != workspace }) {
-                    Text("This key is used by workspace \(owner.name). It will be moved to this one.")
+                    Text("This key is used by workspace \(workspaceDisplayName(owner.name)). It will be moved to this one.")
                         .font(.callout).foregroundColor(.orange)
                 }
                 if let conflict = model.conflictingShortcut(forKey: key, modifier: modifier) {
@@ -259,7 +296,7 @@ struct KeyPicker: View {
 
     private func label(for k: String) -> String {
         let owner = model.workspaceRows.first { $0.key == k && $0.name != workspace }
-        return prettyShortcut("\(model.effectiveWorkspaceModifier)-\(k)") + (owner.map { "   (used by \($0.name))" } ?? "")
+        return prettyShortcut("\(model.effectiveWorkspaceModifier)-\(k)") + (owner.map { "   (used by \(workspaceDisplayName($0.name)))" } ?? "")
     }
 }
 
@@ -269,8 +306,7 @@ struct LayoutPicker: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Picker("Layout", selection: $layout) {
-                Text("Default").tag("")
-                Text("Tiles").tag("tiles")
+                Text("Tiles").tag(UiWorkspace.tilesLayout)
                 Text("Accordion").tag("accordion")
                 Text("Floating").tag(UiWorkspace.floatingLayout)
             }
@@ -284,10 +320,9 @@ struct LayoutPicker: View {
 
     private var explanation: String {
         switch layout {
-            case "tiles": "Windows are placed side by side and fill the screen."
             case "accordion": "Windows are stacked on top of each other, with a little peek of each."
             case UiWorkspace.floatingLayout: "Nothing is tiled. Every window here floats and you move and resize it yourself, like normal macOS."
-            default: "Uses the layout from General settings."
+            default: "Windows are placed side by side and fill the screen."
         }
     }
 }

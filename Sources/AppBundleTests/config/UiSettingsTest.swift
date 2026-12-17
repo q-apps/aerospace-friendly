@@ -46,7 +46,7 @@ struct UiSettingsTest {
         let result = parseConfig(defaultToml, uiSettings: .success(s))
         assertEquals(result.errors, [])
         assertEquals(Array(result.config.floatingWorkspaces), ["1"])
-        assertEquals(result.config.workspaceLayouts, ["2": .accordion])
+        assertEquals(result.config.workspaceLayouts, ["2": .accordion, "3": .tiles])
         assertEquals(Array(result.config.floatingAppIds), ["com.apple.calculator"])
     }
 
@@ -100,14 +100,12 @@ struct UiSettingsTest {
         s.focusFollowsMouse = true
         s.innerGap = 8
         s.outerGap = 4
-        s.defaultLayout = "accordion"
         let result = parseConfig(defaultToml, uiSettings: .success(s))
         assertEquals(result.errors, [])
         assertEquals(result.config.startAtLogin, true)
         assertEquals(result.config.focusFollowsMouse.enabled, true)
         assertEquals(result.config.gaps.inner.horizontal, .constant(8))
         assertEquals(result.config.gaps.outer.left, .constant(4))
-        assertEquals(result.config.defaultRootContainerLayout, .accordion)
     }
 
     @Test func testJsonRoundTripAndMissingKeys() throws {
@@ -117,6 +115,31 @@ struct UiSettingsTest {
         s.workspaces = [UiWorkspace(name: "A", key: "a")]
         let data = try JSONEncoder().encode(s)
         assertEquals(try JSONDecoder().decode(UiSettings.self, from: data), s)
+    }
+
+    @Test func testWorkspacesStartWithTiles() throws {
+        assertEquals(UiSettings().workspaces.map(\.layout), ["tiles"])
+        // Files of older versions: no layout and the removed "defaultLayout"
+        let json = #"{"defaultLayout": "accordion", "workspaces": [{"name": "a", "key": "a"}, {"name": "b", "layout": "floating"}]}"#
+        let decoded = try JSONDecoder().decode(UiSettings.self, from: Data(json.utf8))
+        assertEquals(decoded.workspaces.map(\.layout), ["tiles", "floating"])
+        // The config file can't change it either
+        let result = parseConfig("default-root-container-layout = 'accordion'", uiSettings: .success(decoded))
+        assertEquals(result.errors, [])
+        assertEquals(result.config.workspaceLayouts, ["a": .tiles])
+    }
+
+    @Test func testNamesWithSpaces() {
+        let name = workspaceName(fromUserInput: "  3D   Printing ")
+        assertEquals(name, "3D_Printing")
+        assertEquals(workspaceDisplayName(name), "3D Printing")
+        assertEquals(workspaceName(fromUserInput: "   "), "")
+        var s = UiSettings()
+        s.workspaces = [UiWorkspace(name: name, key: "2")]
+        let result = parseConfig("", uiSettings: .success(s))
+        assertEquals(result.errors, [])
+        assertEquals(result.config.persistentWorkspaces, ["3D_Printing"])
+        assertEquals(friendlyCommandDescription("workspace \(name)"), "Go to workspace 3D Printing")
     }
 
     @Test func testFriendlyDescriptions() {

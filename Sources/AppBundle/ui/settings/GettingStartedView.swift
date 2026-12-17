@@ -11,11 +11,14 @@ struct GettingStartedView: View {
         let firstWs = model.workspaceRows.first { $0.key != nil }
         return ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                PageHeader(
-                    title: "Welcome to AeroSpace",
-                    subtitle: "AeroSpace arranges your windows for you so they never overlap, and gives you workspaces: " +
-                        "separate desktops you can flip between instantly. Here's everything you need to get going.",
-                )
+                HStack(spacing: 16) {
+                    Image(nsImage: AppIconArt.appIcon(size: 80))
+                    PageHeader(
+                        title: "Welcome to AeroSpace",
+                        subtitle: "AeroSpace arranges your windows for you so they never overlap, and gives you workspaces: " +
+                            "separate desktops you can flip between instantly. Here's everything you need to get going.",
+                    )
+                }
                 GuideCard(
                     icon: "rectangle.split.3x1",
                     title: "Windows arrange themselves",
@@ -73,7 +76,7 @@ struct GettingStartedView: View {
                 GuideCard(
                     icon: "lightbulb",
                     title: "Good to know",
-                    text: "• Pause AeroSpace any time from the menu bar (Disable).\n" +
+                    text: "• Pause AeroSpace any time: General → Arrange windows.\n" +
                         "• Settings made here are saved to \(uiSettingsUrl().path) and layered on top of your config file. " +
                         "Your config file is never rewritten.\n" +
                         "• Power users can still edit the config file for anything not covered here.",

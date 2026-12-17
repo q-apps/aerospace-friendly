@@ -4,12 +4,15 @@ import SwiftUI
 
 struct GeneralSettingsView: View {
     @EnvironmentObject var model: SettingsModel
+    @EnvironmentObject var trayModel: TrayMenuModel
     @State private var confirmReset = false
 
     var body: some View {
         _ = model.configGeneration
         return Form {
             Section {
+                Toggle("Arrange windows", isOn: Binding(get: { trayModel.isEnabled }, set: { setAeroSpaceEnabled($0) }))
+                    .help("Turn off to pause AeroSpace. Shortcuts and the bar are off until you turn it on again")
                 Toggle("Start AeroSpace when I log in", isOn: boolBinding(\.startAtLogin, current: config.startAtLogin))
                 Toggle("Focus follows mouse", isOn: boolBinding(\.focusFollowsMouse, current: config.focusFollowsMouse.enabled))
                     .help("Windows get focus when you hover over them, without clicking")
@@ -20,10 +23,6 @@ struct GeneralSettingsView: View {
             }
 
             Section {
-                Picker("New workspaces start with", selection: layoutBinding) {
-                    Text("Tiles (side by side)").tag("tiles")
-                    Text("Accordion (stacked)").tag("accordion")
-                }
                 Stepper(value: gapBinding(\.innerGap, current: constantValue(config.gaps.inner.horizontal)), in: 0 ... 64, step: 2) {
                     Text("Space between windows: \(model.settings.innerGap ?? constantValue(config.gaps.inner.horizontal)) pt")
                 }
@@ -45,6 +44,13 @@ struct GeneralSettingsView: View {
                         } else {
                             NSWorkspace.shared.open(url.deletingLastPathComponent())
                         }
+                    }
+                }
+                if trayModel.lastReloadConfigContainedWarnings {
+                    HStack {
+                        Label("Your config file has warnings", systemImage: "exclamationmark.triangle")
+                        Spacer()
+                        Button("Show…") { showConfigWarnings() }
                     }
                 }
                 Text("Settings you change in this window are saved to \(uiSettingsUrl().path) and applied on top of " +
@@ -70,6 +76,15 @@ struct GeneralSettingsView: View {
         }
     }
 
+    private func showConfigWarnings() {
+        guard let token: RunSessionGuard = .isServerEnabled else { return }
+        Task.startUnstructured {
+            try await runLightSession(.menuBarButton, token) {
+                _ = await reloadConfig_nonCancellable(args: ReloadConfigCmdArgs(rawArgs: []).with(\.warningsAsErrors, true))
+            }
+        }
+    }
+
     private func constantValue(_ value: DynamicConfigValue<Int>) -> Int {
         switch value {
             case .constant(let v): v
@@ -88,13 +103,6 @@ struct GeneralSettingsView: View {
         Binding(
             get: { model.settings[keyPath: keyPath] ?? current },
             set: { newValue in model.update { $0[keyPath: keyPath] = newValue } },
-        )
-    }
-
-    private var layoutBinding: Binding<String> {
-        Binding(
-            get: { model.settings.defaultLayout ?? config.defaultRootContainerLayout.rawValue },
-            set: { newValue in model.update { $0.defaultLayout = newValue } },
         )
     }
 }

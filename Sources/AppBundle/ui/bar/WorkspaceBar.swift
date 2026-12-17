@@ -65,7 +65,12 @@ private final class BarPanel: NSPanelHud {
         let newFrame = NSRect(x: area.minX, y: new.bar.position == .bottom ? area.minY : area.maxY - height, width: area.width, height: height)
         if new != content {
             content = new
-            let view = WorkspaceBarView(content: new, onWorkspaceClick: WorkspaceBar.focusWorkspace, onAppClick: WorkspaceBar.focusApp)
+            let view = WorkspaceBarView(
+                content: new,
+                onWorkspaceClick: WorkspaceBar.focusWorkspace,
+                onAppClick: WorkspaceBar.focusApp,
+                onRename: SettingsModel.shared.openRename,
+            )
             if let hostingView {
                 hostingView.rootView = view
             } else {

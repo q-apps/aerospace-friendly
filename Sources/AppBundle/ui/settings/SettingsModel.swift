@@ -53,7 +53,7 @@ struct LiveWorkspace: Hashable, Identifiable {
 struct SettingsWorkspaceRow: Hashable, Identifiable {
     let name: String
     let key: String?
-    let layout: String?
+    let layout: String
     let monitor: Int?
     var id: String { name }
     var isFloating: Bool { layout == UiWorkspace.floatingLayout }
@@ -73,6 +73,8 @@ public final class SettingsModel: ObservableObject {
     /// Bumped every time somebody asks to show the Settings window
     @Published public var openRequest: Int = 0
     var isWindowVisible: Bool = false
+    /// The workspace whose name is being edited on the Workspaces page
+    @Published var renamingWorkspace: String? = nil
 
     private init() {
         reloadSettingsFromDisk()
@@ -82,6 +84,12 @@ public final class SettingsModel: ObservableObject {
         if let tab { selectedTab = tab }
         openRequest += 1
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// Opens the Workspaces page with the cursor in the name of the workspace
+    func openRename(_ workspace: String) {
+        open(.workspaces)
+        renamingWorkspace = workspace
     }
 
     func reloadSettingsFromDisk() {
@@ -97,7 +105,9 @@ public final class SettingsModel: ObservableObject {
     // MARK: - Saving
 
     /// Mutates the UI settings, saves them to disk and reloads the config so that they take effect immediately
-    func update(_ mutate: (inout UiSettings) -> Void) {
+    ///
+    /// onReload is called once the new config is loaded, but before windows are laid out according to it
+    func update(_ mutate: (inout UiSettings) -> Void, onReload: (@MainActor () -> Void)? = nil) {
         var copy = settings
         mutate(&copy)
         guard copy != settings else { return }
@@ -109,17 +119,19 @@ public final class SettingsModel: ObservableObject {
             saveError = "Can't save \(uiSettingsUrl().path.singleQuoted): \(error.localizedDescription)"
             return
         }
-        reloadConfig()
+        reloadConfig(onReload: onReload)
     }
 
-    func reloadConfig() {
+    func reloadConfig(onReload: (@MainActor () -> Void)? = nil) {
         Task.startUnstructured { @MainActor in
+            let reload = { @MainActor in
+                // If the config has errors, the old config with the old workspaces stays in use
+                if await reloadConfig_nonCancellable().isOk { onReload?() }
+            }
             if let token: RunSessionGuard = .isServerEnabled {
-                _ = try? await runLightSession(.menuBarButton, token) {
-                    _ = await reloadConfig_nonCancellable()
-                }
+                _ = try? await runLightSession(.menuBarButton, token) { await reload() }
             } else {
-                _ = await reloadConfig_nonCancellable()
+                await reload()
             }
             self.configGeneration += 1
             self.refreshLive()
@@ -143,11 +155,17 @@ public final class SettingsModel: ObservableObject {
             return managed.map { SettingsWorkspaceRow(name: $0.name, key: $0.key, layout: $0.layout, monitor: $0.monitor) }
         }
         let keys = inferWorkspaceKeysFromConfig().keys
-        return config.persistentWorkspaces.map { SettingsWorkspaceRow(name: $0, key: keys[$0], layout: nil, monitor: nil) }
+        return config.persistentWorkspaces.map { SettingsWorkspaceRow(name: $0, key: keys[$0], layout: layoutFromConfig($0), monitor: nil) }
     }
 
     var effectiveWorkspaceModifier: String {
         settings.managedWorkspaces != nil ? settings.workspaceModifier : inferWorkspaceKeysFromConfig().modifier
+    }
+
+    private func layoutFromConfig(_ workspace: String) -> String {
+        config.floatingWorkspaces.contains(workspace)
+            ? UiWorkspace.floatingLayout
+            : (config.workspaceLayouts[workspace] ?? config.defaultRootContainerLayout).rawValue
     }
 
     /// Converts the TOML workspace list into a Settings-managed list, keeping the existing shortcuts
@@ -155,7 +173,7 @@ public final class SettingsModel: ObservableObject {
         if !s.useConfigFileWorkspaces { return }
         let (modifier, keys) = inferWorkspaceKeysFromConfig()
         s.workspaceModifier = modifier
-        s.workspaces = config.persistentWorkspaces.map { UiWorkspace(name: $0, key: keys[$0]) }
+        s.workspaces = config.persistentWorkspaces.map { UiWorkspace(name: $0, key: keys[$0], layout: layoutFromConfig($0)) }
         s.useConfigFileWorkspaces = false
     }
 
@@ -185,11 +203,11 @@ public final class SettingsModel: ObservableObject {
         if name.contains("'") || name.contains("\"") || name.contains(";") || name.contains("|") || name.contains("&") {
             return "Please use letters, numbers, dashes or dots only"
         }
-        if workspaceRows.contains(where: { $0.name == name }) { return "Workspace '\(name)' already exists" }
+        if workspaceRows.contains(where: { $0.name == name }) { return "'\(workspaceDisplayName(name))' already exists" }
         return nil
     }
 
-    func addWorkspace(name: String, key: String?, layout: String? = nil, monitor: Int? = nil) {
+    func addWorkspace(name: String, key: String?, layout: String = UiWorkspace.tilesLayout, monitor: Int? = nil) {
         update { s in
             adoptWorkspaces(&s)
             if let key { // A key can only belong to one workspace
@@ -208,31 +226,21 @@ public final class SettingsModel: ObservableObject {
 
     func removeWorkspace(_ name: String) {
         guard let target = workspaceAfterRemoving(name) else { return }
-        update { s in
+        update({ s in
             adoptWorkspaces(&s)
             s.workspaces.removeAll { $0.name == name }
             s.appRules.removeAll { $0.workspace == name }
-        }
-        moveEverything(from: name, to: target)
+        }, onReload: { deleteWorkspace(name, moveWindowsTo: target) })
     }
 
     func renameWorkspace(_ name: String, to newName: String) {
-        update { s in
+        // The user might have changed the layout by a shortcut. Reloading the config would reset it
+        let layout = Workspace.existing(byName: name)?.rootTilingContainer.layout
+        update({ s in
             adoptWorkspaces(&s)
             for i in s.workspaces.indices where s.workspaces[i].name == name { s.workspaces[i].name = newName }
             for i in s.appRules.indices where s.appRules[i].workspace == name { s.appRules[i].workspace = newName }
-        }
-        moveEverything(from: name, to: newName)
-    }
-
-    /// Workspaces are identified by name. Windows would be left in a workspace that isn't in the list otherwise
-    private func moveEverything(from old: String, to new: String) {
-        refreshLive()
-        guard let old = live.first(where: { $0.name == old }) else { return }
-        runCommands(
-            old.windows.map { "move-node-to-workspace --window-id \($0.id) \(new)" } +
-                (old.isFocused ? ["workspace \(new)"] : []),
-        )
+        }, onReload: { AppBundle.renameWorkspace(name, to: newName, layout: layout) })
     }
 
     func setWorkspaceKey(_ name: String, key: String?) {
@@ -248,8 +256,8 @@ public final class SettingsModel: ObservableObject {
         }
     }
 
-    /// nil = default layout, "tiles", "accordion" or "floating"
-    func setWorkspaceLayout(_ name: String, layout: String?) {
+    /// "tiles", "accordion" or "floating"
+    func setWorkspaceLayout(_ name: String, layout: String) {
         update { s in
             adoptWorkspaces(&s)
             for i in s.workspaces.indices where s.workspaces[i].name == name { s.workspaces[i].layout = layout }
@@ -457,9 +465,9 @@ func friendlyCommandDescription(_ command: String) -> String {
                 case "next": return "Go to next workspace"
                 case "prev": return "Go to previous workspace"
                 case "": break
-                default: return "Go to workspace \(last)"
+                default: return "Go to workspace \(workspaceDisplayName(last))"
             }
-        case "move-node-to-workspace" where !last.isEmpty: return "Move window to workspace \(last)"
+        case "move-node-to-workspace" where !last.isEmpty: return "Move window to workspace \(workspaceDisplayName(last))"
         case "focus" where isDirection: return "Focus the window \(relative(last))"
         case "move" where isDirection: return "Move window \(last)"
         case "join-with" where isDirection: return "Group window with the one \(relative(last))"
@@ -484,7 +492,7 @@ func friendlyCommandDescription(_ command: String) -> String {
         case "balance-sizes": return "Make all windows the same size"
         case "enable": return "Turn AeroSpace on / off"
         case "exec-and-forget": return "Run: \(restStr)"
-        case "summon-workspace": return "Bring workspace \(last) to this monitor"
+        case "summon-workspace": return "Bring workspace \(workspaceDisplayName(last)) to this monitor"
         case "macos-native-minimize": return "Minimize window"
         default: break
     }

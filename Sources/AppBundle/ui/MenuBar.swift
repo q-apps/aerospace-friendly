@@ -5,92 +5,44 @@ import SwiftUI
 @MainActor
 public func menuBar(viewModel: TrayMenuModel) -> some Scene { // todo should it be converted to "SwiftUI struct"?
     MenuBarExtra {
-        let shortIdentification = "\(aeroSpaceAppName) v\(aeroSpaceAppVersion) \(gitShortHash)"
-        let identification      = "\(aeroSpaceAppName) v\(aeroSpaceAppVersion) \(gitHash)"
-        Text(shortIdentification)
-        Button("Copy to clipboard") { identification.copyToClipboard() }
-            .keyboardShortcut("C", modifiers: .command)
-        Divider()
-
         if viewModel.axPermissionStatus == .granted {
-            if let token: RunSessionGuard = .isServerEnabled, viewModel.lastReloadConfigContainedWarnings {
-                Button {
-                    Task.startUnstructured {
-                        try await runLightSession(.menuBarButton, token) {
-                            let args: ReloadConfigCmdArgs = ReloadConfigCmdArgs(rawArgs: []).with(\.warningsAsErrors, true)
-                            _ = await reloadConfig_nonCancellable(args: args)
-                        }
-                    }
-                } label: {
-                    Label("Config contains warnings...", systemImage: "exclamationmark.triangle.fill")
-                }
+            if !viewModel.isEnabled { // It can be paused in Settings or by a shortcut
+                Button("Resume AeroSpace") { setAeroSpaceEnabled(true) }
                 Divider()
             }
             Button("Settings…") { SettingsModel.shared.open() }
                 .keyboardShortcut(",", modifiers: .command)
+            Button("Workspaces…") { SettingsModel.shared.open(.workspaces) }
+            Button("Apps…") { SettingsModel.shared.open(.appRules) }
             Button("Keyboard Shortcuts…") { SettingsModel.shared.open(.shortcuts) }
-            Button("Assign Apps to Workspaces…") { SettingsModel.shared.open(.appRules) }
+            Divider()
             BarMenuToggle()
-            Divider()
-            if let token: RunSessionGuard = .isServerEnabled {
-                Text("Workspaces:")
-                ForEach(viewModel.workspaces, id: \.name) { workspace in
-                    Button {
-                        Task.startUnstructured {
-                            try await runLightSession(.menuBarButton, token) { _ = Workspace.get(byName: workspace.name).focusWorkspace() }
-                        }
-                    } label: {
-                        Toggle(isOn: .constant(workspace.isFocused)) {
-                            Text(workspace.name + workspace.suffix).font(.system(.body, design: .monospaced))
-                        }
-                    }
-                }
-                Divider()
-            }
-            Button {
-                guard let url = URL(string: "https://github.com/sponsors/nikitabobko") else { return }
-                NSWorkspace.shared.open(url)
-                viewModel.sponsorshipMessage = sponsorshipPrompts.randomElement().orDie()
-            } label: {
-                Text("Sponsor AeroSpace on GitHub")
-                Text(viewModel.sponsorshipMessage)
-            }
-            Divider()
-            Button(viewModel.isEnabled ? "Disable" : "Enable") {
-                Task.startUnstructured {
-                    try await runLightSession(.menuBarButton, .forceRun) {
-                        _ = await EnableCommand(args: EnableCmdArgs(rawArgs: [], targetState: .toggle))
-                            .run(.defaultEnv, .emptyStdin)
-                    }
-                }
-            }.keyboardShortcut("E", modifiers: .command)
-            getExperimentalUISettingsMenu(viewModel: viewModel)
-            openConfigButton()
-            reloadConfigButton(warningsAsErrors: false)
         } else {
-            Button("\(aeroSpaceAppName) needs macOS permission to move windows") {
+            Button("AeroSpace needs permission to move windows…") {
                 viewModel.axPermissionStatus = .waitingWithPrompt
             }
-            Divider()
         }
-        Button("Quit \(aeroSpaceAppName)") {
+        Divider()
+        Button("Quit AeroSpace") {
             Task.startUnstructured {
                 terminationHandler?.beforeTermination()
                 terminateApp()
             }
         }.keyboardShortcut("Q", modifiers: .command)
     } label: {
-        switch (viewModel.axPermissionStatus, viewModel.isEnabled) {
-            case (.granted, true):
-                MenuBarLabel().environmentObject(viewModel)
-            case (.granted, false):
-                Image(systemName: "pause.circle.fill")
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
-            case (_, _):
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
+        switch viewModel.axPermissionStatus {
+            case .granted: Image(nsImage: AppIconArt.menuBarImage(isPaused: !viewModel.isEnabled))
+            case .waiting, .waitingWithPrompt: Image(systemName: "exclamationmark.triangle.fill")
+        }
+    }
+}
+
+@MainActor
+func setAeroSpaceEnabled(_ isEnabled: Bool) {
+    Task.startUnstructured {
+        try await runLightSession(.menuBarButton, .forceRun) {
+            _ = await EnableCommand(args: EnableCmdArgs(rawArgs: [], targetState: isEnabled ? .on : .off))
+                .run(.defaultEnv, .emptyStdin)
         }
     }
 }

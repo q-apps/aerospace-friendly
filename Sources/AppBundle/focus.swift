@@ -114,6 +114,18 @@ extension Workspace {
 @MainActor private var _prevFocus: FrozenFocus? = nil
 @MainActor var prevFocus: LiveFocus? { _prevFocus?.live.takeIf { $0 != globalFocus } }
 
+/// See: ``renameWorkspace(_:to:layout:)`` and ``deleteWorkspace(_:moveWindowsTo:)``
+@MainActor func replaceWorkspaceInFocusHistory(_ old: String, with new: String) {
+    func replace(_ focus: FrozenFocus) -> FrozenFocus {
+        focus.workspaceName != old
+            ? focus
+            : FrozenFocus(windowId: focus.windowId, workspaceName: new, monitorId_oneBased: focus.monitorId_oneBased)
+    }
+    _lastKnownFocus = replace(_lastKnownFocus)
+    _prevFocus = _prevFocus.map(replace)
+    if _prevFocusedWorkspaceName == old { _prevFocusedWorkspaceName = new == globalFocus.workspace.name ? nil : new }
+}
+
 @MainActor private var onFocusChangedRecursionGuard = false
 // Should be called in refreshSession
 @MainActor func checkOnFocusChangedCallbacks_nonCancellable() async {

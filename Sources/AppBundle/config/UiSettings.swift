@@ -16,14 +16,28 @@ struct UiWorkspace: Codable, Equatable, Hashable, Identifiable, Sendable {
     /// Key (e.g. "1" or "b") used together with `UiSettings.workspaceModifier`.
     /// `<modifier>-<key>` switches to the workspace, `<modifier>-shift-<key>` moves the focused window there.
     var key: String?
-    /// tiles | accordion | floating. nil means the global default layout
-    var layout: String? = nil
+    /// tiles | accordion | floating
+    var layout: String = UiWorkspace.tilesLayout
     /// 1 - main, 2 - second, 3 - third, 4 - fourth. nil means any monitor. See: ``resolveMonitorRank``
     var monitor: Int? = nil
     var id: String { name }
 
     var isFloating: Bool { layout == UiWorkspace.floatingLayout }
+    static let tilesLayout = "tiles"
     static let floatingLayout = "floating"
+}
+
+extension UiWorkspace {
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            name: try c.decode(String.self, forKey: .name),
+            key: try c.decodeIfPresent(String.self, forKey: .key),
+            // Older versions didn't save the layout if it was "Default"
+            layout: try c.decodeIfPresent(String.self, forKey: .layout) ?? UiWorkspace.tilesLayout,
+            monitor: try c.decodeIfPresent(Int.self, forKey: .monitor),
+        )
+    }
 }
 
 struct UiApp: Codable, Equatable, Hashable, Identifiable, Sendable {
@@ -61,7 +75,6 @@ struct UiSettings: Codable, Equatable, Sendable {
     var automaticallyUnhideMacosHiddenApps: Bool? = nil
     var innerGap: Int? = nil
     var outerGap: Int? = nil
-    var defaultLayout: String? = nil // tiles|accordion
 
     init() {}
 
@@ -80,11 +93,20 @@ struct UiSettings: Codable, Equatable, Sendable {
         automaticallyUnhideMacosHiddenApps = try c.decodeIfPresent(Bool.self, forKey: .automaticallyUnhideMacosHiddenApps)
         innerGap = try c.decodeIfPresent(Int.self, forKey: .innerGap)
         outerGap = try c.decodeIfPresent(Int.self, forKey: .outerGap)
-        defaultLayout = try c.decodeIfPresent(String.self, forKey: .defaultLayout)
     }
 
     /// Workspaces managed by the Settings window, or nil if the TOML config manages them
     var managedWorkspaces: [UiWorkspace]? { useConfigFileWorkspaces ? nil : workspaces }
+}
+
+// MARK: - Names
+
+/// Commands and the config don't support spaces in names of workspaces. Underscores are used instead, and are shown as spaces
+func workspaceDisplayName(_ name: String) -> String { name.replacing("_", with: " ") }
+
+/// Turns what the user has typed into the name of a workspace
+func workspaceName(fromUserInput input: String) -> String {
+    input.split(whereSeparator: \.isWhitespace).joined(separator: "_")
 }
 
 // MARK: - Storage
@@ -160,7 +182,6 @@ extension UiSettings {
     func apply(to raw: inout OrderedJson.JsonDict) {
         if let startAtLogin { raw["start-at-login"] = .bool(startAtLogin) }
         if let automaticallyUnhideMacosHiddenApps { raw["automatically-unhide-macos-hidden-apps"] = .bool(automaticallyUnhideMacosHiddenApps) }
-        if let defaultLayout { raw["default-root-container-layout"] = .string(defaultLayout) }
         if let focusFollowsMouse {
             var ffm = raw["focus-follows-mouse"]?.asDictOrNil ?? [:]
             ffm["enabled"] = .bool(focusFollowsMouse)
@@ -187,7 +208,7 @@ extension UiSettings {
         let layouts = managed.filter { $0.layout == "tiles" || $0.layout == "accordion" }
         if !layouts.isEmpty {
             var table = raw["workspace-layout"]?.asDictOrNil ?? [:]
-            for ws in layouts { table[ws.name] = .string(ws.layout.orDie()) }
+            for ws in layouts { table[ws.name] = .string(ws.layout) }
             raw["workspace-layout"] = .dict(table)
         }
         if !floatingApps.isEmpty {

@@ -9,6 +9,8 @@ struct BarContent: Equatable {
         let isFocused: Bool
         /// Visible on some monitor, not necessarily focused
         let isVisible: Bool
+        /// false for automatically created workspaces. They don't have any settings
+        let isListed: Bool
         let apps: [AppItem]
         var id: String { name }
     }
@@ -45,6 +47,7 @@ extension BarContent {
                     shortcut: keys[workspace.name].flatMap { $0 }.map { prettyShortcut("\(modifier)-\($0)") },
                     isFocused: workspace == focus.workspace,
                     isVisible: workspace.isVisible,
+                    isListed: names.contains(workspace.name),
                     apps: barApps(workspace.allLeafWindowsRecursive, focused: focus.windowOrNil),
                 )
             }

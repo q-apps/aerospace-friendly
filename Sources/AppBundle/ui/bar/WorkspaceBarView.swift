@@ -6,6 +6,7 @@ struct WorkspaceBarView: View {
     let content: BarContent
     var onWorkspaceClick: @MainActor (String) -> Void = { _ in }
     var onAppClick: @MainActor (BarContent.AppItem) -> Void = { _ in }
+    var onRename: @MainActor (String) -> Void = { _ in }
 
     private var height: CGFloat { CGFloat(content.bar.height) }
     private var itemHeight: CGFloat { height - 6 }
@@ -46,7 +47,7 @@ struct WorkspaceBarView: View {
     private func workspaceItem(_ item: BarContent.WorkspaceItem) -> some View {
         HStack(spacing: 3) {
             Button { onWorkspaceClick(item.name) } label: {
-                Text(item.name)
+                Text(workspaceDisplayName(item.name))
                     .fontWeight(.semibold)
                     .foregroundColor(item.isFocused ? .white : .primary)
                     .padding(.horizontal, 5)
@@ -55,13 +56,17 @@ struct WorkspaceBarView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("Go to \(item.name)" + (item.shortcut.map { " (\($0))" } ?? ""))
+            .help("Go to \(workspaceDisplayName(item.name))" + (item.shortcut.map { " (\($0))" } ?? ""))
             ForEach(item.apps) { appItem($0) }
         }
         .padding(.horizontal, 3)
         .background(RoundedRectangle(cornerRadius: 6).fill(item.isFocused ? Color.accentColor : Color.primary.opacity(0.08)))
         .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.accentColor, lineWidth: item.isVisible && !item.isFocused ? 1.5 : 0))
         .fixedSize()
+        .contextMenu {
+            if item.isListed { Button("Rename…") { onRename(item.name) } }
+            Button("Workspace Settings…") { SettingsModel.shared.open(.workspaces) }
+        }
     }
 
     private func appItem(_ item: BarContent.AppItem) -> some View {

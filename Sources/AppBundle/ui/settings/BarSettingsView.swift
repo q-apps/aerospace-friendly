@@ -56,6 +56,7 @@ struct BarSettingsView: View {
                     shortcut: nil,
                     isFocused: index == 0,
                     isVisible: index == 0,
+                    isListed: true,
                     apps: (sampleApps.getOrNil(atIndex: index) ?? []).enumerated().map { appIndex, app in
                         .init(id: app, name: app, appId: "com.apple.\(app)", bundlePath: nil, windowIds: [], isFocused: index == 0 && appIndex == 0)
                     },

@@ -5,7 +5,7 @@ import SwiftUI
 @MainActor
 public func getSettingsWindow(settingsModel: SettingsModel) -> some Scene {
     // Using SwiftUI.Window because another class in AeroSpace is already called Window
-    SwiftUI.Window("\(aeroSpaceAppName) Settings", id: settingsWindowId) {
+    SwiftUI.Window("AeroSpace Settings", id: settingsWindowId) {
         SettingsRootView()
             .environmentObject(settingsModel)
             .environmentObject(TrayMenuModel.shared)

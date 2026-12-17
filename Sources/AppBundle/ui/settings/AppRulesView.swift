@@ -133,7 +133,7 @@ struct AppRuleRow: View {
                 get: { rule.workspace },
                 set: { model.setAppRule(appId: rule.appId, appName: rule.appName, workspace: $0, floating: rule.floating, moveOpenWindowsNow: false) },
             )) {
-                ForEach(workspaceChoices, id: \.self) { Text($0).tag($0) }
+                ForEach(workspaceChoices, id: \.self) { Text(workspaceDisplayName($0)).tag($0) }
             }
             .frame(width: 180)
             Toggle("Floating", isOn: Binding(
@@ -201,7 +201,7 @@ struct AppPickerSheet: View {
                         Text("floating").font(.caption).foregroundColor(.secondary)
                     }
                     if let rule = model.appRule(for: app.appId) {
-                        Text("on \(rule.workspace)").font(.caption).foregroundColor(.secondary)
+                        Text("on \(workspaceDisplayName(rule.workspace))").font(.caption).foregroundColor(.secondary)
                     }
                 }
                 .tag(app.id)
@@ -210,7 +210,7 @@ struct AppPickerSheet: View {
             if !isFloatingMode {
                 HStack {
                     Picker("Open in workspace", selection: $workspace) {
-                        ForEach(model.workspaceRows.map(\.name), id: \.self) { Text($0).tag($0) }
+                        ForEach(model.workspaceRows.map(\.name), id: \.self) { Text(workspaceDisplayName($0)).tag($0) }
                     }
                     .frame(width: 260)
                     Toggle("Floating", isOn: $floating)
