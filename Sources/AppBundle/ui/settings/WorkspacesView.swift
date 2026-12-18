@@ -19,13 +19,11 @@ struct WorkspacesView: View {
     }
 
     private var page: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            PageHeader(
-                title: "Workspaces",
-                subtitle: "Create the workspaces you need and set up each one: its name, shortcut, layout, monitor and the apps that open in it.",
-            )
-            toolbar
-            ForEach(model.workspaceRows) { row in
+        let rows = model.workspaceRows.sorted { barWorkspaceOrder($0.name, $1.name) }
+        return VStack(alignment: .leading, spacing: 12) {
+            PageHeader(title: "Workspaces")
+            toolbar(rows)
+            ForEach(rows) { row in
                 WorkspaceCard(row: row)
             }
         }
@@ -36,14 +34,20 @@ struct WorkspacesView: View {
         if let workspace { proxy.scrollTo(workspace) }
     }
 
-    private var toolbar: some View {
-        HStack(spacing: 16) {
+    private func toolbar(_ rows: [SettingsWorkspaceRow]) -> some View {
+        let allExpanded = rows.allSatisfy { model.expandedWorkspaces.contains($0.name) }
+        return HStack(spacing: 16) {
             Button {
                 showNewWorkspaceSheet = true
             } label: {
                 Label("New Workspace", systemImage: "plus")
             }
             .buttonStyle(.borderedProminent)
+            Button(allExpanded ? "Collapse All" : "Expand All") {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    model.expandedWorkspaces = allExpanded ? [] : Set(rows.map(\.name))
+                }
+            }
             Spacer()
             Picker("Shortcut modifier", selection: Binding(get: { model.effectiveWorkspaceModifier }, set: { model.setWorkspaceModifier($0) })) {
                 ForEach(modifierChoices, id: \.self) { mod in
@@ -51,7 +55,6 @@ struct WorkspacesView: View {
                 }
             }
             .frame(maxWidth: 260)
-            .help("Shortcut to switch workspace is <modifier>-<key>. Add shift to move the focused window there.")
         }
     }
 
@@ -71,34 +74,38 @@ struct WorkspaceCard: View {
     @State private var showAddApp = false
     @State private var confirmDelete = false
 
+    private var isExpanded: Bool { model.expandedWorkspaces.contains(row.name) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             header
-            Divider()
-            setting("Shortcut") {
-                KeyPicker(workspace: row.name, key: Binding(
-                    get: { row.key ?? "" },
-                    set: { model.setWorkspaceKey(row.name, key: $0.isEmpty ? nil : $0) },
-                ))
-                .labelsHidden()
+            if isExpanded {
+                Divider()
+                setting("Shortcut") {
+                    KeyPicker(workspace: row.name, key: Binding(
+                        get: { row.key ?? "" },
+                        set: { model.setWorkspaceKey(row.name, key: $0.isEmpty ? nil : $0) },
+                    ))
+                    .labelsHidden()
+                }
+                setting("Layout") {
+                    LayoutPicker(layout: Binding(
+                        get: { row.layout },
+                        set: { model.setWorkspaceLayout(row.name, layout: $0) },
+                    ))
+                    .labelsHidden()
+                }
+                setting("Monitor") {
+                    MonitorPicker(monitor: Binding(
+                        get: { row.monitor },
+                        set: { model.setWorkspaceMonitor(row.name, monitor: $0) },
+                    ))
+                    .labelsHidden()
+                }
+                setting("Apps") { apps }
             }
-            setting("Layout") {
-                LayoutPicker(layout: Binding(
-                    get: { row.layout },
-                    set: { model.setWorkspaceLayout(row.name, layout: $0) },
-                ))
-                .labelsHidden()
-            }
-            setting("Monitor") {
-                MonitorPicker(monitor: Binding(
-                    get: { row.monitor },
-                    set: { model.setWorkspaceMonitor(row.name, monitor: $0) },
-                ))
-                .labelsHidden()
-            }
-            setting("Apps that open here") { apps }
         }
-        .padding(16)
+        .padding(isExpanded ? 16 : 12)
         .background(RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: .controlBackgroundColor)))
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.secondary.opacity(0.25), lineWidth: 1))
         .sheet(isPresented: $showAddApp) {
@@ -107,12 +114,31 @@ struct WorkspaceCard: View {
         .confirmationDialog("Delete workspace \(workspaceDisplayName(row.name))?", isPresented: $confirmDelete) {
             Button("Delete", role: .destructive) { model.removeWorkspace(row.name) }
         } message: {
-            Text("Its settings are removed. Windows in it stay open and move to workspace \(workspaceDisplayName(model.workspaceAfterRemoving(row.name) ?? "")).")
+            Text("Its windows move to \(workspaceDisplayName(model.workspaceAfterRemoving(row.name) ?? "")).")
+        }
+    }
+
+    private func toggleExpanded() {
+        withAnimation(.easeInOut(duration: 0.2)) {
+            if isExpanded {
+                model.expandedWorkspaces.remove(row.name)
+            } else {
+                model.expandedWorkspaces.insert(row.name)
+            }
         }
     }
 
     private var header: some View {
         HStack(spacing: 12) {
+            Button(action: toggleExpanded) {
+                Image(systemName: "chevron.right")
+                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                    .foregroundColor(.secondary)
+                    .frame(width: 16, height: 16)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(isExpanded ? "Collapse \(workspaceDisplayName(row.name))" : "Expand \(workspaceDisplayName(row.name))")
             if model.renamingWorkspace == row.name {
                 WorkspaceNameEditor(name: row.name)
             } else {
@@ -127,17 +153,34 @@ struct WorkspaceCard: View {
                 .help("Rename")
                 .accessibilityLabel("Rename \(workspaceDisplayName(row.name))")
             }
-            Spacer()
+            if !isExpanded { summary }
+            // Clicking the empty part of the header also expands or collapses it
+            Color.clear.frame(maxWidth: .infinity, minHeight: 20).contentShape(Rectangle()).onTapGesture(perform: toggleExpanded)
             Button("Go to Workspace") { model.focusWorkspace(row.name) }.fixedSize()
             Button("Delete…", role: .destructive) { confirmDelete = true }
                 .disabled(model.workspaceAfterRemoving(row.name) == nil)
-                .help(model.workspaceAfterRemoving(row.name) == nil ? "You need at least one workspace" : "Delete workspace \(workspaceDisplayName(row.name))")
+        }
+    }
+
+    private var summary: some View {
+        HStack(spacing: 8) {
+            if let key = row.key {
+                KeyBadge(text: prettyShortcut("\(model.effectiveWorkspaceModifier)-\(key)"))
+            }
+            Text(layoutTitle(row.layout)).foregroundColor(.secondary)
+            let rules = model.appRules(forWorkspace: row.name)
+            HStack(spacing: 2) {
+                ForEach(rules.prefix(8)) { rule in
+                    AppIconView(bundlePath: nil, appId: rule.appId, size: 18).help(rule.appName)
+                }
+                if rules.count > 8 { Text("+\(rules.count - 8)").font(.caption).foregroundColor(.secondary) }
+            }
         }
     }
 
     private func setting(_ title: String, @ViewBuilder _ content: () -> some View) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 16) {
-            Text(title).foregroundColor(.secondary).frame(width: 130, alignment: .trailing)
+            Text(title).foregroundColor(.secondary).frame(width: 80, alignment: .trailing)
             VStack(alignment: .leading, spacing: 6, content: content)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -145,9 +188,6 @@ struct WorkspaceCard: View {
 
     @ViewBuilder private var apps: some View {
         let rules = model.appRules(forWorkspace: row.name)
-        if rules.isEmpty {
-            Text("No apps yet. Apps you add here always open in this workspace.").foregroundColor(.secondary)
-        }
         ForEach(rules) { rule in
             HStack(spacing: 8) {
                 AppIconView(bundlePath: nil, appId: rule.appId, size: 22)
@@ -159,7 +199,7 @@ struct WorkspaceCard: View {
                         get: { rule.floating },
                         set: { model.setAppRule(appId: rule.appId, appName: rule.appName, workspace: row.name, floating: $0, moveOpenWindowsNow: false) },
                     ))
-                    .help("Don't tile this app. Applies to windows opened from now on")
+                    .help("Applies to new windows")
                 }
                 Button {
                     model.removeAppRule(rule.appId)
@@ -229,9 +269,7 @@ struct NewWorkspaceSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("New Workspace").font(.title2.weight(.semibold))
-            Text("Give it a short name, like a number, a letter or a few words such as \"Web\" or \"3D printing\".")
-                .foregroundColor(.secondary)
-            TextField("Name", text: $name)
+            TextField("Name, like 3 or Web", text: $name)
                 .textFieldStyle(.roundedBorder)
             KeyPicker(workspace: name, key: $key)
             LayoutPicker(layout: $layout)
@@ -277,16 +315,12 @@ struct KeyPicker: View {
                 }
             }
             if !key.isEmpty {
-                Text("\(prettyShortcut("\(modifier)-\(key)")) will switch to this workspace. \(prettyShortcut("\(modifier)-shift-\(key)")) will move the focused window to it.")
-                    .font(.callout)
-                    .foregroundColor(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
                 if let owner = model.workspaceRows.first(where: { $0.key == key && $0.name != workspace }) {
-                    Text("This key is used by workspace \(workspaceDisplayName(owner.name)). It will be moved to this one.")
+                    Text("Moves from \(workspaceDisplayName(owner.name)).")
                         .font(.callout).foregroundColor(.orange)
                 }
                 if let conflict = model.conflictingShortcut(forKey: key, modifier: modifier) {
-                    Text("Heads up: \(conflict). That shortcut will be replaced.")
+                    Text("Replaces: \(conflict).")
                         .font(.callout).foregroundColor(.orange)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -304,26 +338,20 @@ struct LayoutPicker: View {
     @Binding var layout: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Picker("Layout", selection: $layout) {
-                Text("Tiles").tag(UiWorkspace.tilesLayout)
-                Text("Accordion").tag("accordion")
-                Text("Floating").tag(UiWorkspace.floatingLayout)
-            }
-            .pickerStyle(.segmented)
-            Text(explanation)
-                .font(.callout)
-                .foregroundColor(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+        Picker("Layout", selection: $layout) {
+            Text(layoutTitle(UiWorkspace.tilesLayout)).tag(UiWorkspace.tilesLayout)
+            Text(layoutTitle("accordion")).tag("accordion")
+            Text(layoutTitle(UiWorkspace.floatingLayout)).tag(UiWorkspace.floatingLayout)
         }
+        .pickerStyle(.segmented)
     }
+}
 
-    private var explanation: String {
-        switch layout {
-            case "accordion": "Windows are stacked on top of each other, with a little peek of each."
-            case UiWorkspace.floatingLayout: "Nothing is tiled. Every window here floats and you move and resize it yourself, like normal macOS."
-            default: "Windows are placed side by side and fill the screen."
-        }
+func layoutTitle(_ layout: String) -> String {
+    switch layout {
+        case "accordion": "Accordion"
+        case UiWorkspace.floatingLayout: "Floating"
+        default: "Tiles"
     }
 }
 
@@ -339,16 +367,18 @@ struct MonitorPicker: View {
                 ForEach(monitorRankNames.indices, id: \.self) { Text(monitorRankNames[$0]).tag(Int?.some($0 + 1)) }
             }
             .pickerStyle(.segmented)
-            Text(monitorExplanation(monitor, monitorNames: sortedByRank(globalUnsortedMonitorInfos).map(\.name)))
-                .font(.callout)
-                .foregroundColor(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            if monitor != nil {
+                Text(monitorExplanation(monitor, monitorNames: sortedByRank(globalUnsortedMonitorInfos).map(\.name)))
+                    .font(.callout)
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 }
 
 func monitorExplanation(_ rank: Int?, monitorNames: [String]) -> String {
-    guard let rank else { return "Opens on whichever monitor you're using." }
+    guard let rank else { return "" }
     let index = min(rank, monitorNames.count) - 1
     guard let name = monitorNames.getOrNil(atIndex: index) else { return "" }
     return rank <= monitorNames.count

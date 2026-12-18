@@ -16,6 +16,8 @@ struct UiBar: Codable, Equatable, Sendable {
     var showOnAllMonitors: Bool = true
     /// Keep windows from being placed under the bar
     var reserveSpace: Bool = true
+    /// Apps that show the title of their window next to their icon. Titles are off for all the other apps
+    var titleApps: [UiApp] = []
 
     init() {}
 
@@ -30,6 +32,7 @@ struct UiBar: Codable, Equatable, Sendable {
         style = try c.decodeIfPresent(Style.self, forKey: .style) ?? d.style
         showOnAllMonitors = try c.decodeIfPresent(Bool.self, forKey: .showOnAllMonitors) ?? d.showOnAllMonitors
         reserveSpace = try c.decodeIfPresent(Bool.self, forKey: .reserveSpace) ?? d.reserveSpace
+        titleApps = try c.decodeIfPresent([UiApp].self, forKey: .titleApps) ?? []
     }
 
     func isShown(onMainMonitor isMain: Bool) -> Bool { enabled && (showOnAllMonitors || isMain) }

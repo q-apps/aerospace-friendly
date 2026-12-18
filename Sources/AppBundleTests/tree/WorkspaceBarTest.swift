@@ -57,6 +57,29 @@ struct WorkspaceBarTest {
         }
     }
 
+    @Test func testWorkspaceOrder() {
+        config.persistentWorkspaces = ["Web", "10", "code", "2", "1", "Alpha"]
+        Workspace.garbageCollectUnusedWorkspaces()
+        config.bar.workspaces = .all
+        let names = BarContent(monitor: mainMonitorInfo).workspaces.map(\.name).filter { $0 != "setUpWorkspacesForTests" }
+        assertEquals(names, ["1", "2", "10", "Alpha", "code", "Web"])
+    }
+
+    @Test func testTitles() {
+        let a = Workspace.get(byName: "a")
+        let window1 = TestWindow.new(id: 1, parent: a.rootTilingContainer)
+        let window2 = TestWindow.new(id: 2, parent: a.rootTilingContainer)
+        let windows: [Window] = [window1, window2]
+        let titles: [OpaqueWindowId: String] = [1: "First", 2: "Second"]
+        let appId = TestApp.shared.rawAppBundleId.orDie()
+        // Titles are off by default
+        assertEquals(barApps(windows, focused: window2, titles: titles).map(\.title), [nil])
+        // The title of the focused window, otherwise of the first one
+        assertEquals(barApps(windows, focused: window2, titleAppIds: [appId], titles: titles).map(\.title), ["Second"])
+        assertEquals(barApps(windows, focused: nil, titleAppIds: [appId], titles: titles).map(\.title), ["First"])
+        assertEquals(barApps(windows, focused: nil, titleAppIds: [appId], titles: [1: ""]).map(\.title), [nil])
+    }
+
     @Test func testWindowToFocus() {
         assertEquals(windowToFocus([1, 2, 3], focused: nil, mostRecent: 2), 2)
         assertEquals(windowToFocus([1, 2, 3], focused: 9, mostRecent: 9), 1)

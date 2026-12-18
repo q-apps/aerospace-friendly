@@ -71,14 +71,24 @@ struct WorkspaceBarView: View {
 
     private func appItem(_ item: BarContent.AppItem) -> some View {
         Button { onAppClick(item) } label: {
-            AppIconView(bundlePath: item.bundlePath, appId: item.appId, size: (height * 0.6).rounded())
-                .padding(.horizontal, 2)
-                .frame(height: itemHeight - 2)
-                .background(RoundedRectangle(cornerRadius: 5).fill(Color.white.opacity(item.isFocused ? 0.35 : 0)))
-                .contentShape(Rectangle())
+            HStack(spacing: 4) {
+                AppIconView(bundlePath: item.bundlePath, appId: item.appId, size: (height * 0.6).rounded())
+                if let title = item.title {
+                    Text(title)
+                        .font(.system(size: (height * 0.4).rounded()))
+                        .foregroundColor(.primary)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: 180, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.horizontal, 2)
+            .frame(height: itemHeight - 2)
+            .background(RoundedRectangle(cornerRadius: 5).fill(Color.white.opacity(item.isFocused ? 0.35 : 0)))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(item.windowIds.count > 1 ? "\(item.name): \(item.windowIds.count) windows" : item.name)
+        .help([item.name, item.title, item.windowIds.count > 1 ? "\(item.windowIds.count) windows" : nil].compactMap { $0 }.joined(separator: " — "))
         .accessibilityLabel(item.name)
     }
 }

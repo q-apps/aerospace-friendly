@@ -54,6 +54,16 @@ struct UiAppRule: Codable, Equatable, Hashable, Identifiable, Sendable {
     var id: String { appId }
 }
 
+/// A keyboard shortcut changed or added in the Settings window. Workspace shortcuts are configured on the workspaces instead
+struct UiShortcut: Codable, Equatable, Hashable, Identifiable, Sendable {
+    var id: String = UUID().uuidString
+    /// The shortcut (e.g. "alt-h") from the config file that this one changes. nil for shortcuts added in the Settings window
+    var replaces: String? = nil
+    /// nil means that the shortcut is turned off
+    var binding: String?
+    var command: String
+}
+
 struct UiSettings: Codable, Equatable, Sendable {
     static let defaultWorkspaces = [UiWorkspace(name: "1", key: "1")]
 
@@ -68,6 +78,8 @@ struct UiSettings: Codable, Equatable, Sendable {
     /// Apps that always float, in every workspace
     var floatingApps: [UiApp] = []
     var bar: UiBar = UiBar()
+    /// Changes to the shortcuts of the main mode, on top of the config file. Applied in order
+    var shortcuts: [UiShortcut] = []
 
     // General. nil means "use the value from the TOML config"
     var startAtLogin: Bool? = nil
@@ -88,6 +100,7 @@ struct UiSettings: Codable, Equatable, Sendable {
         appRules = try c.decodeIfPresent([UiAppRule].self, forKey: .appRules) ?? []
         floatingApps = try c.decodeIfPresent([UiApp].self, forKey: .floatingApps) ?? []
         bar = try c.decodeIfPresent(UiBar.self, forKey: .bar) ?? d.bar
+        shortcuts = try c.decodeIfPresent([UiShortcut].self, forKey: .shortcuts) ?? []
         startAtLogin = try c.decodeIfPresent(Bool.self, forKey: .startAtLogin)
         focusFollowsMouse = try c.decodeIfPresent(Bool.self, forKey: .focusFollowsMouse)
         automaticallyUnhideMacosHiddenApps = try c.decodeIfPresent(Bool.self, forKey: .automaticallyUnhideMacosHiddenApps)
@@ -148,8 +161,8 @@ func saveUiSettings(_ settings: UiSettings) throws {
 let uiWorkspaceModifierChoices: [String] = ["alt", "ctrl", "cmd-alt", "ctrl-alt", "ctrl-shift"]
 let uiWorkspaceKeyChoices: [String] = (0 ... 9).map(String.init) + ("a" ... "z").characters
 
-private extension ClosedRange where Bound == String {
-    var characters: [String] {
+extension ClosedRange<String> {
+    fileprivate var characters: [String] {
         let lo = lowerBound.unicodeScalars.first.orDie().value
         let hi = upperBound.unicodeScalars.first.orDie().value
         return (lo ... hi).compactMap(Unicode.Scalar.init).map { String(Character($0)) }
@@ -162,7 +175,7 @@ extension UiSettings {
             guard let key = ws.key?.takeIf({ !$0.isEmpty }) else { return [] }
             return [
                 ("\(workspaceModifier)-\(key)", "workspace \(ws.name)"),
-                ("\(workspaceModifier)-shift-\(key)", "move-node-to-workspace \(ws.name)"),
+                ("\(workspaceModifier)-shift-\(key)", moveToWorkspaceAndFollowCommand(ws.name)),
             ]
         }
     }
@@ -218,7 +231,7 @@ extension UiSettings {
         // Workspace shortcuts
         let generated = workspaceBindings()
         let managedNames = Set(managed.map(\.name))
-        if managedWorkspaces != nil || !generated.isEmpty {
+        if managedWorkspaces != nil || !generated.isEmpty || !shortcuts.isEmpty {
             var modes = raw["mode"]?.asDictOrNil ?? [:]
             var main = modes[mainModeId]?.asDictOrNil ?? [:]
             var bindings = main["binding"]?.asDictOrNil ?? [:]
@@ -232,6 +245,17 @@ extension UiSettings {
                 let normalized = normalizeBinding(binding)
                 bindings = bindings.filter { key, _ in normalizeBinding(key) != normalized }
                 bindings[binding] = .string(command)
+            }
+            // Shortcuts changed in the Settings window. First take away the old keys, so that keys can be swapped
+            for shortcut in shortcuts {
+                guard let replaces = shortcut.replaces.map(normalizeBinding) else { continue }
+                bindings = bindings.filter { key, _ in normalizeBinding(key) != replaces }
+            }
+            for shortcut in shortcuts {
+                guard let binding = shortcut.binding else { continue }
+                let normalized = normalizeBinding(binding)
+                bindings = bindings.filter { key, _ in normalizeBinding(key) != normalized }
+                bindings[binding] = .string(shortcut.command)
             }
             main["binding"] = .dict(bindings)
             modes[mainModeId] = .dict(main)
@@ -247,9 +271,56 @@ extension UiSettings {
     }
 }
 
-/// "workspace X" -> X, "move-node-to-workspace X" -> X, anything else -> nil
+/// A shortcut as it's currently in effect
+struct ShortcutRef: Equatable {
+    let binding: String
+    let command: String
+}
+
+extension UiSettings {
+    /// The change made in the Settings window that produced this shortcut, if any
+    func customShortcut(for shortcut: ShortcutRef) -> UiShortcut? {
+        shortcuts.last { $0.binding.map(normalizeBinding) == normalizeBinding(shortcut.binding) && $0.command == shortcut.command }
+    }
+
+    /// - Parameters:
+    ///   - original: the shortcut to change. nil to add a new shortcut
+    ///   - binding: the new keys. nil to turn the shortcut off
+    ///   - conflicting: a shortcut that already uses `binding`. It's turned off, so that it can be turned on again later
+    mutating func changeShortcut(_ original: ShortcutRef?, to binding: String?, command: String, conflicting: ShortcutRef? = nil) {
+        if let conflicting, conflicting != original {
+            changeShortcut(conflicting, to: nil, command: conflicting.command)
+        }
+        guard let original else {
+            if let binding { shortcuts.append(UiShortcut(binding: binding, command: command)) }
+            return
+        }
+        let customId = customShortcut(for: original)?.id
+        guard let index = shortcuts.lastIndex(where: { $0.id == customId }) else {
+            shortcuts.append(UiShortcut(replaces: original.binding, binding: binding, command: command))
+            return
+        }
+        shortcuts[index].binding = binding
+        shortcuts[index].command = command
+        let s = shortcuts[index]
+        let isBackToDefault = s.replaces != nil && s.replaces.map(normalizeBinding) == binding.map(normalizeBinding)
+        let isRemovedNewShortcut = s.replaces == nil && binding == nil
+        if isBackToDefault || isRemovedNewShortcut { shortcuts.remove(at: index) }
+    }
+
+    /// Shortcuts that are turned off in the Settings window
+    var turnedOffShortcuts: [UiShortcut] { shortcuts.filter { $0.binding == nil } }
+}
+
+/// `<modifier>-shift-<key>` moves the focused window to the workspace, and switches to that workspace as well
+func moveToWorkspaceAndFollowCommand(_ workspace: String) -> String {
+    "move-node-to-workspace --focus-follows-window \(workspace)"
+}
+
+/// "workspace X" -> X, "move-node-to-workspace [--focus-follows-window] X" -> X, anything else -> nil
 func workspaceTargetOfSimpleCommand(_ command: String) -> String? {
-    let parts = command.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
+    var parts = command.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
+    if parts.first == "move-node-to-workspace" { parts.removeAll { $0 == "--focus-follows-window" } }
     guard parts.count == 2 else { return nil }
     return parts[0] == "workspace" || parts[0] == "move-node-to-workspace" ? parts[1] : nil
 }

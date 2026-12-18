@@ -48,6 +48,7 @@ func runHeavyCompleteRefreshSession(
             SecureInputPanel.shared.refresh()
             try await normalizeLayoutReason()
             if shouldLayoutWorkspaces { try await layoutWorkspaces() }
+            rememberWindowWorkspaces()
         }
     }
     switch res {
@@ -78,12 +79,13 @@ func runLightSession<T>(
 
         let focusAfter = globalFocus.windowOrNil
 
-        updateTrayText()
         SecureInputPanel.shared.refresh()
         if !event.isFocusFollowsMouse { try await layoutWorkspaces() }
         if focusBefore != focusAfter {
             focusAfter?.nativeFocus() // syncFocusToMacOs
         }
+        // After the windows have moved. Redrawing the bar and the Settings window must not delay workspace switching
+        updateTrayText()
         if !event.isFocusFollowsMouse { scheduleCancellableCompleteRefreshSession(event) }
         return result
     }

@@ -25,6 +25,16 @@ extension HotKey {
     }
 }
 
+/// While a new shortcut is being recorded in the Settings window, the existing shortcuts must not fire
+@MainActor private(set) var areHotKeysPaused = false
+@MainActor func setHotKeysPaused(_ paused: Bool) {
+    areHotKeysPaused = paused
+    let bindings = activeMode.flatMap { config.modes[$0] }?.bindings ?? [:]
+    for (binding, key) in hotkeys {
+        key.isEnabled = !paused && bindings.keys.contains(binding)
+    }
+}
+
 @MainActor var activeMode: String? = mainModeId
 @MainActor func activateMode_nonCancellable(_ targetMode: String?) async {
     let targetBindings = targetMode.flatMap { config.modes[$0] }?.bindings ?? [:]
@@ -45,7 +55,7 @@ extension HotKey {
         })
     }
     for (binding, key) in hotkeys {
-        key.isEnabled = targetBindings.keys.contains(binding)
+        key.isEnabled = !areHotKeysPaused && targetBindings.keys.contains(binding)
     }
     let oldMode = activeMode
     activeMode = targetMode

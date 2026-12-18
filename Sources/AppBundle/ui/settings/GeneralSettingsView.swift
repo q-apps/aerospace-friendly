@@ -12,12 +12,10 @@ struct GeneralSettingsView: View {
         return Form {
             Section {
                 Toggle("Arrange windows", isOn: Binding(get: { trayModel.isEnabled }, set: { setAeroSpaceEnabled($0) }))
-                    .help("Turn off to pause AeroSpace. Shortcuts and the bar are off until you turn it on again")
+                    .help("Off pauses AeroSpace")
                 Toggle("Start AeroSpace when I log in", isOn: boolBinding(\.startAtLogin, current: config.startAtLogin))
                 Toggle("Focus follows mouse", isOn: boolBinding(\.focusFollowsMouse, current: config.focusFollowsMouse.enabled))
-                    .help("Windows get focus when you hover over them, without clicking")
                 Toggle("Don't let apps be hidden with ⌘H", isOn: boolBinding(\.automaticallyUnhideMacosHiddenApps, current: config.automaticallyUnhideMacosHiddenApps))
-                    .help("Hidden apps are brought back automatically. Useful if you hit ⌘H by accident.")
             } header: {
                 Text("General")
             }
@@ -53,16 +51,11 @@ struct GeneralSettingsView: View {
                         Button("Show…") { showConfigWarnings() }
                     }
                 }
-                Text("Settings you change in this window are saved to \(uiSettingsUrl().path) and applied on top of " +
-                    "\(configUrl.path). The config file itself is never modified, so anything you write there by hand keeps working.")
-                    .font(.footnote)
-                    .foregroundColor(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
                 Toggle("Use the workspace list from my config file instead", isOn: Binding(
                     get: { model.settings.useConfigFileWorkspaces },
                     set: { model.useConfigFileWorkspaces($0) },
                 ))
-                .help("For people who manage persistent-workspaces and workspace shortcuts by hand in the config file")
+
                 Button("Reset everything changed in this window…", role: .destructive) { confirmReset = true }
             } header: {
                 Text("Advanced")
@@ -72,7 +65,7 @@ struct GeneralSettingsView: View {
         .confirmationDialog("Reset all settings made in this window?", isPresented: $confirmReset) {
             Button("Reset", role: .destructive) { model.resetAllUiSettings() }
         } message: {
-            Text("Workspaces, app assignments and the options above go back to what your config file says.")
+            Text("Your config file stays as it is.")
         }
     }
 

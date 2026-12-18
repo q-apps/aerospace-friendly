@@ -19,6 +19,42 @@ enum WorkspaceBar {
         for (panel, monitor) in zip(panels, monitors) {
             panel.show(BarContent(monitor: monitor), on: screens[monitor.monitorAppKitNsScreenScreensId - 1])
         }
+        updateTitles()
+    }
+
+    // MARK: - Window titles
+
+    private static var isFetchingTitles = false
+    private static var titlePollTimer: Timer? = nil
+
+    /// Titles change without any window events (e.g. switching tabs in a browser), so they are also checked periodically.
+    /// Only the windows of the apps that show titles are checked
+    private static func updateTitles() {
+        let windows = windowsWithBarTitles()
+        if windows.isEmpty {
+            titlePollTimer?.invalidate()
+            titlePollTimer = nil
+            barWindowTitles = [:]
+            return
+        }
+        if titlePollTimer == nil {
+            titlePollTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
+                Task.startUnstructured { @MainActor in updateTitles() }
+            }
+        }
+        if isFetchingTitles { return }
+        isFetchingTitles = true
+        Task.startUnstructured { @MainActor in
+            defer { isFetchingTitles = false }
+            var titles: [OpaqueWindowId: String] = [:]
+            for window in windows {
+                titles[window.windowId] = (try? await window.getTitle(.nonCancellable)) ?? barWindowTitles[window.windowId]
+            }
+            if titles != barWindowTitles {
+                barWindowTitles = titles
+                refresh() // Doesn't fetch again: isFetchingTitles is still true
+            }
+        }
     }
 
     fileprivate static func focusWorkspace(_ name: String) {

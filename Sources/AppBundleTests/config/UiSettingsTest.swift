@@ -16,7 +16,7 @@ struct UiSettingsTest {
         assertEquals(Array(result.config.persistentWorkspaces), ["1"])
         let bindings = result.config.modes[mainModeId]!.bindings.values
         assertEquals(bindings.first { $0.descriptionWithKeyNotation == "alt-1" }?.commands.shellOfCommandsDescription, "workspace 1")
-        assertTrue(bindings.first { $0.descriptionWithKeyNotation == "alt-2" } == nil)
+        assertTrue(!bindings.contains(where: { $0.descriptionWithKeyNotation == "alt-2" }))
     }
 
     @Test func testDefaultIsSingleWorkspaceForConfigVersion1() {
@@ -61,7 +61,7 @@ struct UiSettingsTest {
             bindings.values.first { $0.descriptionWithKeyNotation == key }?.commands.shellOfCommandsDescription
         }
         assertEquals(command("alt-1"), "workspace Web")
-        assertEquals(command("alt-shift-1"), "move-node-to-workspace Web")
+        assertEquals(command("alt-shift-1"), "move-node-to-workspace --focus-follows-window Web")
         assertEquals(command("alt-c"), "workspace Code")
         // Shortcuts for workspaces that are not in the list anymore are dropped
         assertEquals(command("alt-b"), nil)
@@ -146,6 +146,8 @@ struct UiSettingsTest {
         assertEquals(friendlyCommandDescription("focus left"), "Focus the window to the left")
         assertEquals(friendlyCommandDescription("workspace 3"), "Go to workspace 3")
         assertEquals(friendlyCommandDescription("move-node-to-workspace B"), "Move window to workspace B")
+        assertEquals(friendlyCommandDescription("move-node-to-workspace --focus-follows-window B"), "Move window to workspace B and go there")
+        assertEquals(workspaceTargetOfSimpleCommand("move-node-to-workspace --focus-follows-window B"), "B")
         assertEquals(prettyShortcut("alt-shift-h"), "⌥⇧H")
         assertEquals(prettyShortcut("ctrl-alt-left"), "⌃⌥←")
     }

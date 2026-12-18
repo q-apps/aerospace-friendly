@@ -5,12 +5,12 @@ import SwiftUI
 public let settingsWindowId = "\(aeroSpaceAppName).settingsView"
 
 enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
-    case gettingStarted
+    case general
     case workspaces
     case appRules
     case bar
     case shortcuts
-    case general
+    case gettingStarted
 
     var id: String { rawValue }
 
@@ -66,7 +66,7 @@ public final class SettingsModel: ObservableObject {
     @Published var settings: UiSettings = UiSettings()
     @Published var loadError: String? = nil
     @Published var saveError: String? = nil
-    @Published var selectedTab: SettingsTab = .gettingStarted
+    @Published var selectedTab: SettingsTab = .general
     @Published var live: [LiveWorkspace] = []
     /// Bumped every time the config is reloaded, so that views that read the global `config` get re-rendered
     @Published var configGeneration: Int = 0
@@ -75,6 +75,8 @@ public final class SettingsModel: ObservableObject {
     var isWindowVisible: Bool = false
     /// The workspace whose name is being edited on the Workspaces page
     @Published var renamingWorkspace: String? = nil
+    /// Workspaces whose card is expanded on the Workspaces page
+    @Published var expandedWorkspaces: Set<String> = []
 
     private init() {
         reloadSettingsFromDisk()
@@ -217,6 +219,7 @@ public final class SettingsModel: ObservableObject {
             }
             s.workspaces.append(UiWorkspace(name: name, key: key, layout: layout, monitor: monitor))
         }
+        expandedWorkspaces.insert(name)
     }
 
     /// The workspace that gets the windows of the removed workspace. nil if it's the only workspace, it can't be removed
@@ -226,21 +229,26 @@ public final class SettingsModel: ObservableObject {
 
     func removeWorkspace(_ name: String) {
         guard let target = workspaceAfterRemoving(name) else { return }
-        update({ s in
+        update { s in
             adoptWorkspaces(&s)
             s.workspaces.removeAll { $0.name == name }
             s.appRules.removeAll { $0.workspace == name }
-        }, onReload: { deleteWorkspace(name, moveWindowsTo: target) })
+        } onReload: {
+            deleteWorkspace(name, moveWindowsTo: target)
+        }
     }
 
     func renameWorkspace(_ name: String, to newName: String) {
         // The user might have changed the layout by a shortcut. Reloading the config would reset it
         let layout = Workspace.existing(byName: name)?.rootTilingContainer.layout
-        update({ s in
+        if expandedWorkspaces.remove(name) != nil { expandedWorkspaces.insert(newName) }
+        update { s in
             adoptWorkspaces(&s)
             for i in s.workspaces.indices where s.workspaces[i].name == name { s.workspaces[i].name = newName }
             for i in s.appRules.indices where s.appRules[i].workspace == name { s.appRules[i].workspace = newName }
-        }, onReload: { AppBundle.renameWorkspace(name, to: newName, layout: layout) })
+        } onReload: {
+            AppBundle.renameWorkspace(name, to: newName, layout: layout)
+        }
     }
 
     func setWorkspaceKey(_ name: String, key: String?) {
@@ -291,20 +299,51 @@ public final class SettingsModel: ObservableObject {
 
     // MARK: - Always-floating apps
 
-    func addFloatingApp(appId: String, appName: String, applyToOpenWindowsNow: Bool) {
-        update { s in
-            if !s.floatingApps.contains(where: { $0.appId == appId }) {
-                s.floatingApps.append(UiApp(appId: appId, appName: appName))
-            }
-        }
+    func addFloatingApps(_ apps: [UiApp], applyToOpenWindowsNow: Bool) {
+        update { s in s.floatingApps = appending(apps, to: s.floatingApps) }
         if applyToOpenWindowsNow {
-            let ids = live.flatMap(\.windows).filter { $0.appId == appId && !$0.isFloating }.map(\.id)
+            let appIds = Set(apps.map(\.appId))
+            let ids = live.flatMap(\.windows).filter { $0.appId.map(appIds.contains) == true && !$0.isFloating }.map(\.id)
             runCommands(ids.map { "layout --window-id \($0) floating" })
         }
     }
 
     func removeFloatingApp(_ appId: String) {
         update { s in s.floatingApps.removeAll { $0.appId == appId } }
+    }
+
+    // MARK: - Keyboard shortcuts
+
+    func changeShortcut(_ original: ShortcutRef?, to binding: String?, command: String, conflicting: ShortcutRef?) {
+        update { s in s.changeShortcut(original, to: binding, command: command, conflicting: conflicting) }
+    }
+
+    func removeCustomShortcut(_ id: String) {
+        update { s in s.shortcuts.removeAll { $0.id == id } }
+    }
+
+    /// The shortcut of the main mode that already uses these keys, if any
+    func shortcutUsing(_ binding: String) -> ShortcutRef? {
+        _ = configGeneration
+        let normalized = normalizeBinding(binding)
+        return (config.modes[mainModeId]?.bindings.values).map(Array.init)?
+            .first { normalizeBinding($0.descriptionWithKeyNotation) == normalized }
+            .map { ShortcutRef(binding: $0.descriptionWithKeyNotation, command: $0.commands.shellOfCommandsDescription) }
+    }
+
+    /// Shortcuts of workspaces managed by the Settings window are configured on the Workspaces page
+    func isWorkspaceShortcut(_ shortcut: ShortcutRef) -> Bool {
+        settings.workspaceBindings().contains { normalizeBinding($0.binding) == normalizeBinding(shortcut.binding) && $0.command == shortcut.command }
+    }
+
+    // MARK: - Window titles in the bar
+
+    func addBarTitleApps(_ apps: [UiApp]) {
+        update { s in s.bar.titleApps = appending(apps, to: s.bar.titleApps) }
+    }
+
+    func removeBarTitleApp(_ appId: String) {
+        update { s in s.bar.titleApps.removeAll { $0.appId == appId } }
     }
 
     func isAlwaysFloating(_ appId: String?) -> Bool {
@@ -315,7 +354,7 @@ public final class SettingsModel: ObservableObject {
     /// Which existing (non workspace) shortcut a given key would replace
     func conflictingShortcut(forKey key: String, modifier: String) -> String? {
         _ = configGeneration
-        let ownCommands = Set(workspaceRows.map { "workspace \($0.name)" } + workspaceRows.map { "move-node-to-workspace \($0.name)" })
+        let ownCommands = Set(workspaceRows.map { "workspace \($0.name)" } + workspaceRows.map { moveToWorkspaceAndFollowCommand($0.name) })
         let targets = [normalizeBinding("\(modifier)-\(key)"), normalizeBinding("\(modifier)-shift-\(key)")]
         for binding in (config.modes[mainModeId]?.bindings.values).map(Array.init) ?? [] {
             let command = binding.commands.shellOfCommandsDescription
@@ -411,8 +450,7 @@ func shortcutFor(command: String) -> String? {
     return bindings
         .filter { $0.commands.shellOfCommandsDescription == command }
         .map(\.descriptionWithKeyNotation)
-        .sorted()
-        .first
+        .min()
         .map(prettyShortcut)
 }
 
@@ -441,7 +479,7 @@ func prettyShortcut(_ notation: String) -> String {
 func friendlyCommandDescription(_ command: String) -> String {
     if command.contains(";") || command.contains("&&") || command.contains("||") {
         return command.split(separator: ";")
-            .map { friendlyCommandDescription($0.trimmingCharacters(in: .whitespaces)) }
+            .lazy.map { friendlyCommandDescription($0.trimmingCharacters(in: .whitespaces)) }
             .joined(separator: ", then ")
     }
     let parts = command.split(separator: " ").map(String.init)
@@ -467,7 +505,9 @@ func friendlyCommandDescription(_ command: String) -> String {
                 case "": break
                 default: return "Go to workspace \(workspaceDisplayName(last))"
             }
-        case "move-node-to-workspace" where !last.isEmpty: return "Move window to workspace \(workspaceDisplayName(last))"
+        case "move-node-to-workspace" where !last.isEmpty:
+            let follow = rest.contains("--focus-follows-window") ? " and go there" : ""
+            return "Move window to workspace \(workspaceDisplayName(last))\(follow)"
         case "focus" where isDirection: return "Focus the window \(relative(last))"
         case "move" where isDirection: return "Move window \(last)"
         case "join-with" where isDirection: return "Group window with the one \(relative(last))"
@@ -518,4 +558,10 @@ enum ShortcutCategory: String, CaseIterable {
             default: return command.contains("mode ") ? .modes : .other
         }
     }
+}
+
+/// Adds the apps that aren't in the list yet, keeping the order
+func appending(_ apps: [UiApp], to list: [UiApp]) -> [UiApp] {
+    var seen = Set(list.map(\.appId))
+    return list + apps.filter { seen.insert($0.appId).inserted }
 }

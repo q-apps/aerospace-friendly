@@ -3,14 +3,12 @@ import SwiftUI
 
 struct BarSettingsView: View {
     @EnvironmentObject var model: SettingsModel
+    @State private var showAddTitleApps = false
 
     var body: some View {
         Form {
             Section {
                 Toggle("Show the bar", isOn: binding(\.enabled))
-                Text("Shows your workspaces and the apps that are open in each of them, even if you're not there. Click a workspace or an app to go to it.")
-                    .font(.callout)
-                    .foregroundColor(.secondary)
                 WorkspaceBarView(content: preview)
                     .clipShape(RoundedRectangle(cornerRadius: 6))
                     .allowsHitTesting(false)
@@ -37,13 +35,41 @@ struct BarSettingsView: View {
                     Text("All workspaces").tag(UiBar.Workspaces.all)
                 }
                 Toggle("Keep windows clear of the bar", isOn: binding(\.reserveSpace))
-                    .help("Tiled windows never go under the bar. Floating windows are moved away when the bar appears, but you can drag them back")
+                    .help("Windows stay out from under the bar")
             } header: {
                 Text("Look")
             }
             .disabled(!model.settings.bar.enabled)
+
+            Section {
+                ForEach(model.settings.bar.titleApps) { app in
+                    HStack(spacing: 10) {
+                        AppIconView(bundlePath: nil, appId: app.appId, size: 20)
+                        Text(app.appName)
+                        Spacer()
+                        Button {
+                            model.removeBarTitleApp(app.appId)
+                        } label: {
+                            Image(systemName: "trash")
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Show only the icon of \(app.appName)")
+                    }
+                }
+                Button {
+                    showAddTitleApps = true
+                } label: {
+                    Label("Add Apps…", systemImage: "plus")
+                }
+            } header: {
+                Text("Window titles")
+            }
+            .disabled(!model.settings.bar.enabled)
         }
         .formStyle(.grouped)
+        .sheet(isPresented: $showAddTitleApps) {
+            AppPickerSheet(mode: .barTitles, isPresented: $showAddTitleApps)
+        }
     }
 
     private var preview: BarContent {
@@ -58,7 +84,9 @@ struct BarSettingsView: View {
                     isVisible: index == 0,
                     isListed: true,
                     apps: (sampleApps.getOrNil(atIndex: index) ?? []).enumerated().map { appIndex, app in
-                        .init(id: app, name: app, appId: "com.apple.\(app)", bundlePath: nil, windowIds: [], isFocused: index == 0 && appIndex == 0)
+                        // The first app of the first workspace shows what a title looks like, if any titles are on
+                        let title = index == 0 && appIndex == 0 && !model.settings.bar.titleApps.isEmpty ? "Window title" : nil
+                        return .init(id: app, name: app, appId: "com.apple.\(app)", bundlePath: nil, windowIds: [], isFocused: index == 0 && appIndex == 0, title: title)
                     },
                 )
             },

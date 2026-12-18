@@ -73,11 +73,13 @@ struct ErrorBanner: View {
 
 struct PageHeader: View {
     let title: String
-    let subtitle: String
+    var subtitle: String? = nil
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.largeTitle.weight(.semibold))
-            Text(subtitle).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+            if let subtitle {
+                Text(subtitle).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
